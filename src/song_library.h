@@ -23,6 +23,11 @@ struct RepeatSection {
     int volta2Start = -1;   // optional 2nd ending start measure (-1 = no volta)
 };
 
+struct DynamicMark {
+    double beat = 0.0;      // 0-based quarter-note beat
+    std::wstring text;      // e.g. L"pp", L"p", L"mp", L"mf", L"f", L"ff"
+};
+
 struct SongData {
     std::string id;
     std::wstring title;
@@ -38,6 +43,7 @@ struct SongData {
     std::wstring filePath;
     std::vector<SongNote> notes;
     std::vector<RepeatSection> repeats;
+    std::vector<DynamicMark> dynamics;
 };
 
 struct LessonProgress {

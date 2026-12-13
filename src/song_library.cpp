@@ -362,6 +362,7 @@ bool SongLibrary::loadExternalMusicXml(const std::wstring& filePath, SongData& o
 
     std::vector<SongNote> parsedNotes;
     std::vector<RepeatSection> parsedRepeats;
+    std::vector<DynamicMark> parsedDynamics;
     std::map<std::pair<int, int>, size_t> openTies; // (hand, midi) -> index in parsedNotes
     double measureStartBeat = 0.0;
     int measureIndex = 0;
@@ -421,16 +422,38 @@ bool SongLibrary::loadExternalMusicXml(const std::wstring& filePath, SongData& o
         double lastNoteStartDiv = 0.0;
         double maxMeasureDiv = 0.0;
 
-        // Scan <note>, <backup>, <forward> in exact document order
+        // Scan <note>, <backup>, <forward>, <direction> in exact document order
         size_t c = 0;
         while (c < meas.size()) {
             size_t nextNote = meas.find("<note", c);
             size_t nextBack = meas.find("<backup", c);
             size_t nextFwd  = meas.find("<forward", c);
-            size_t best = std::min({ nextNote, nextBack, nextFwd });
+            size_t nextDir  = meas.find("<direction", c);
+            size_t best = std::min({ nextNote, nextBack, nextFwd, nextDir });
             if (best == std::string::npos) break;
 
-            if (best == nextBack) {
+            if (best == nextDir) {
+                size_t endTag = meas.find("</direction>", best);
+                if (endTag == std::string::npos) break;
+                std::string db = meas.substr(best, endTag - best);
+                c = endTag + 12;
+                if (db.find("<dynamics") != std::string::npos) {
+                    static const std::pair<const char*, const wchar_t*> kDynTags[] = {
+                        {"<ppp", L"ppp"}, {"<fff", L"fff"},
+                        {"<pp",  L"pp"},  {"<ff",  L"ff"},
+                        {"<mp",  L"mp"},  {"<mf",  L"mf"},
+                        {"<p/",  L"p"},   {"<p>",  L"p"},
+                        {"<f/",  L"f"},   {"<f>",  L"f"}
+                    };
+                    for (const auto& kv : kDynTags) {
+                        if (db.find(kv.first) != std::string::npos) {
+                            double dynBeat = measureStartBeat + (cursorDiv / static_cast<double>(divisions));
+                            parsedDynamics.push_back({ dynBeat, kv.second });
+                            break;
+                        }
+                    }
+                }
+            } else if (best == nextBack) {
                 size_t endTag = meas.find("</backup>", best);
                 if (endTag == std::string::npos) break;
                 int dur = parseIntSafe(extractTagText(meas.substr(best, endTag - best), "duration"), 0);
@@ -538,6 +561,7 @@ bool SongLibrary::loadExternalMusicXml(const std::wstring& filePath, SongData& o
     outSong.filePath = filePath;
     outSong.notes = std::move(parsedNotes);
     outSong.repeats = std::move(parsedRepeats);
+    outSong.dynamics = std::move(parsedDynamics);
     outSong.totalBeats = std::max(4.0, measureStartBeat);
     finalizeSong(outSong);
     return true;
@@ -568,6 +592,7 @@ bool SongLibrary::loadExternalMidi(const std::wstring& filePath, SongData& outSo
     int detectedBpm = 96;
     int detectedBpb = 4;
     int detectedUnit = 4;
+    int detectedFifths = 0;
 
     struct RawNote {
         int trackIdx;
@@ -625,6 +650,8 @@ bool SongLibrary::loadExternalMidi(const std::wstring& filePath, SongData& outSo
                 } else if (metaType == 0x58 && mLen >= 2) {
                     detectedBpb = std::clamp<int>(data[p], 1, 12);
                     detectedUnit = 1 << std::clamp<int>(data[p + 1], 0, 4);
+                } else if (metaType == 0x59 && mLen == 2) {
+                    detectedFifths = std::clamp<int>(static_cast<int8_t>(data[p]), -7, 7);
                 } else if (metaType == 0x03 && mLen > 0) {
                     trackNames[trk] = std::string(reinterpret_cast<const char*>(data.data() + p), mLen);
                 }
@@ -718,6 +745,7 @@ bool SongLibrary::loadExternalMidi(const std::wstring& filePath, SongData& outSo
     outSong.defaultBpm = detectedBpm;
     outSong.beatsPerBar = detectedBpb;
     outSong.beatUnit = detectedUnit;
+    outSong.keyFifths = detectedFifths;
     outSong.isExternalMidi = true;
     outSong.filePath = filePath;
 
@@ -876,6 +904,7 @@ void SongLibrary::buildCurriculum() {
         addChord(s, 1, 16.0, 2.0, {G2, G3});
         addChord(s, 1, 18.0, 2.0, {C3, G3});
         s.repeats.push_back({ 0, 3, 3, 4 }); // Repeat bars 1..4; 1st ending = bar 4, 2nd ending = bar 5
+        s.dynamics = { {0.0, L"mf"}, {16.0, L"f"} };
         finalizeSong(s);
         songs_.push_back(std::move(s));
     }
@@ -1145,6 +1174,7 @@ void SongLibrary::buildCurriculum() {
             {G2,3,5}
         });
         s.repeats.push_back({ 0, 15, -1, -1 }); // Authentic baroque A-section repeat :||
+        s.dynamics = { {0.0, L"mf"}, {12.0, L"p"}, {24.0, L"mf"}, {36.0, L"f"} };
         finalizeSong(s);
         songs_.push_back(std::move(s));
     }
@@ -1180,6 +1210,7 @@ void SongLibrary::buildCurriculum() {
             {F4,0.5,3},{A4,0.5,4},{G4,0.5,3},{F4,0.5,2}, {G4,0.5,3},{B4,0.5,4},{D5,0.5,5},{B4,0.5,3},
             {C5,4,4}
         });
+        s.dynamics = { {0.0, L"p"}, {16.0, L"mf"}, {32.0, L"p"} };
         finalizeSong(s);
         songs_.push_back(std::move(s));
     }
@@ -1215,6 +1246,7 @@ void SongLibrary::buildCurriculum() {
             {E2,s16,5,74},{E3,s16,2,68},{Gs3,s16,1,68}, {0,0.75,0},
             {A2,s16,5,74},{E3,s16,2,68},{A3,0.5,1,68}
         });
+        s.dynamics = { {1.0, L"pp"}, {7.5, L"p"} };
         finalizeSong(s);
         songs_.push_back(std::move(s));
     }
@@ -1249,6 +1281,7 @@ void SongLibrary::buildCurriculum() {
         rockBar(20.0, F3, C4, A3);
         rockBar(24.0, G2, G3, D3);
         addChord(s, 1, 28.0, 4.0, {C3, E3, G3}, 62);
+        s.dynamics = { {0.0, L"p"}, {16.0, L"mf"}, {24.0, L"p"} };
         finalizeSong(s);
         songs_.push_back(std::move(s));
     }

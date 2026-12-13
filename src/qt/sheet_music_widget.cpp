@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 
 namespace piano::qtui {
 
@@ -49,6 +50,46 @@ int displayedAccidental(int midiNote, int fifths) {
     if (rawAcc == keyAcc) return 0; // already covered by key signature
     if (rawAcc == 0 && keyAcc != 0) return 2; // natural sign needed
     return rawAcc;
+}
+
+QString keySignatureLabel(int fifths) {
+    switch (fifths) {
+        case  1: return QStringLiteral("G 大调 (1♯)");
+        case  2: return QStringLiteral("D 大调 (2♯)");
+        case  3: return QStringLiteral("A 大调 (3♯)");
+        case  4: return QStringLiteral("E 大调 (4♯)");
+        case  5: return QStringLiteral("B 大调 (5♯)");
+        case  6: return QStringLiteral("F♯ 大调 (6♯)");
+        case  7: return QStringLiteral("C♯ 大调 (7♯)");
+        case -1: return QStringLiteral("F 大调 (1♭)");
+        case -2: return QStringLiteral("B♭ 大调 (2♭)");
+        case -3: return QStringLiteral("E♭ 大调 (3♭)");
+        case -4: return QStringLiteral("A♭ 大调 (4♭)");
+        case -5: return QStringLiteral("D♭ 大调 (5♭)");
+        case -6: return QStringLiteral("G♭ 大调 (6♭)");
+        case -7: return QStringLiteral("C♭ 大调 (7♭)");
+        default: return {};
+    }
+}
+
+void drawTaperedTieArc(QPainter& p, float x1, float x2, float y, bool curveUp, float stepH, const QColor& col) {
+    float span = std::max(8.0f, x2 - x1);
+    float arch = std::clamp(span * 0.16f, stepH * 1.1f, stepH * 2.4f);
+    float dir = curveUp ? -1.0f : 1.0f;
+    float yStart = y + dir * (stepH * 0.85f);
+    float midX = (x1 + x2) * 0.5f;
+    float ctrlOuterY = yStart + dir * arch;
+    float ctrlInnerY = yStart + dir * std::max(stepH * 0.65f, arch - 1.9f);
+
+    QPainterPath path;
+    path.moveTo(x1, yStart);
+    path.quadTo(midX, ctrlOuterY, x2, yStart);
+    path.quadTo(midX, ctrlInnerY, x1, yStart);
+    path.closeSubpath();
+
+    p.setPen(QPen(col, 0.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(col);
+    p.drawPath(path);
 }
 
 } // namespace
@@ -348,10 +389,16 @@ void SheetMusicWidget::drawEngravedNote(QPainter& p, float nx, float ny, int ste
 
     // 3. Accidental symbol
     if (acc != 0) {
-        QString aSym = (acc == 1) ? QStringLiteral("♯") : (acc == -1 ? QStringLiteral("♭") : QStringLiteral("♮"));
-        p.setFont(QFont("Segoe UI Symbol", std::max(9, static_cast<int>(stepH * 2.0f)), QFont::Bold));
         p.setPen(col);
-        p.drawText(QRectF(nx - rx * 3.0f, ny - 12.0f, rx * 2.0f, 24.0f), Qt::AlignCenter, aSym);
+        if (MusicFont::isLoaded()) {
+            p.setFont(MusicFont::fontForStaff(stepH));
+            QString aSym = (acc == 1) ? MusicFont::accSharp() : (acc == -1 ? MusicFont::accFlat() : MusicFont::accNatural());
+            p.drawText(QPointF(nx - rx * 2.4f, ny), aSym);
+        } else {
+            QString aSym = (acc == 1) ? QStringLiteral("♯") : (acc == -1 ? QStringLiteral("♭") : QStringLiteral("♮"));
+            p.setFont(QFont("Segoe UI Symbol", std::max(9, static_cast<int>(stepH * 2.0f)), QFont::Bold));
+            p.drawText(QRectF(nx - rx * 3.0f, ny - 12.0f, rx * 2.0f, 24.0f), Qt::AlignCenter, aSym);
+        }
     }
 
     // 4. Rhythmic classification (whole / half / quarter / eighth / 16th + dotted)
@@ -605,11 +652,16 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
 
             p.setFont(QFont("Microsoft YaHei UI", 9));
             p.setPen(pal.textSecondary);
+            QString keyLbl = keySignatureLabel(song_->keyFifths);
+            QString subMeta = keyLbl.isEmpty()
+                ? QStringLiteral("%1  ·  ♩ = %2  ·  %3/%4 拍")
+                      .arg(QString::fromStdWString(song_->bookTitle))
+                      .arg(song_->defaultBpm).arg(song_->beatsPerBar).arg(song_->beatUnit)
+                : QStringLiteral("%1  ·  %2  ·  ♩ = %3  ·  %4/%5 拍")
+                      .arg(QString::fromStdWString(song_->bookTitle), keyLbl)
+                      .arg(song_->defaultBpm).arg(song_->beatsPerBar).arg(song_->beatUnit);
             p.drawText(QRectF(p0.x() + 20.0f, hdrTop + 30.0f, pageW - 40.0f, 20.0f),
-                       Qt::AlignCenter,
-                       QStringLiteral("%1  ·  ♩ = %2  ·  %3/%4 拍")
-                           .arg(QString::fromStdWString(song_->bookTitle))
-                           .arg(song_->defaultBpm).arg(song_->beatsPerBar).arg(song_->beatUnit));
+                       Qt::AlignCenter, subMeta);
         }
     }
 
@@ -662,9 +714,9 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
         // Clefs + Key Signature + Time Sig (on system 0)
         drawTrebleClef(p, sysLeft + stepH * 3.3f, trebleE4Y - lineGap, stepH, pal.staffClef);
         drawBassClef(p, sysLeft + stepH * 3.3f, bassA3Y + lineGap, stepH, pal.staffClef);
-        drawKeySignature(p, sysLeft + stepH * 6.8f, trebleE4Y, bassA3Y, stepH, song_->keyFifths, pal.staffClef);
+        drawKeySignature(p, sysLeft + stepH * 6.5f, trebleE4Y, bassA3Y, stepH, song_->keyFifths, pal.staffClef);
 
-        float headerW = stepH * 7.2f + keySigW;
+        float headerW = stepH * 7.1f + keySigW;
         if (sys == 0) {
             float tsX = sysLeft + headerW + 3.0f;
             p.setPen(pal.staffClef);
@@ -814,6 +866,8 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
                 float ny, xOff;
                 QColor col;
                 bool glow;
+                bool tieIn;
+                bool tieOut;
             };
             struct ChordEvent {
                 double beat;
@@ -831,16 +885,43 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
             for (int hand = 0; hand <= 1; ++hand) {
                 bool isBass = (hand == 1);
                 std::vector<ChordEvent> events;
+                // Per-measure accidental state machine (resets cleanly at each barline!)
+                std::map<int, int> measAccState;
+
+                auto resolveMeasureAccidental = [&](int midiNote, bool isTiedContinuation) -> int {
+                    int rawAcc = MusicTheory::getAccidental(midiNote, preferFlats);
+                    int step = MusicTheory::getDiatonicStep(midiNote, preferFlats);
+                    int diatonicPc = ((step % 7) + 7) % 7;
+                    int curAcc = measAccState.count(step)
+                        ? measAccState[step]
+                        : keyAccidentalForDiatonic(diatonicPc, song_->keyFifths);
+                    if (isTiedContinuation && bOff > 0) {
+                        measAccState[step] = rawAcc;
+                        return 0; // continuation across barline on same system never repeats accidental
+                    }
+                    if (rawAcc == curAcc) return 0;
+                    measAccState[step] = rawAcc;
+                    return (rawAcc == 0) ? 2 : rawAcc; // 2 = natural sign (♮)
+                };
 
                 for (size_t i = 0; i < song_->notes.size(); ++i) {
                     const auto& n = song_->notes[i];
                     if (n.hand != hand) continue;
-                    if (n.startBeat < mStart - 1e-4 || n.startBeat >= mEnd - 1e-4) continue;
+                    double nEnd = n.startBeat + n.durationBeat;
+                    bool startsHere = (n.startBeat >= mStart - 1e-4 && n.startBeat < mEnd - 1e-4);
+                    bool carriesIn  = (n.startBeat < mStart - 1e-4 && nEnd > mStart + 0.14);
+                    if (!startsHere && !carriesIn) continue;
 
-                    double frac = std::clamp((n.startBeat - mStart) / barBeats, 0.0, 0.99);
+                    double segStart = startsHere ? n.startBeat : mStart;
+                    double segEnd   = std::min(mEnd, nEnd);
+                    double segDur   = std::max(0.12, segEnd - segStart);
+                    bool tieIn  = carriesIn;
+                    bool tieOut = (nEnd > mEnd + 0.14);
+
+                    double frac = std::clamp((segStart - mStart) / barBeats, 0.0, 0.99);
                     float nx = bx0 + notePadL + static_cast<float>(frac) * usableW;
                     int step = MusicTheory::getDiatonicStep(n.midiNote, preferFlats);
-                    int acc  = displayedAccidental(n.midiNote, song_->keyFifths);
+                    int acc  = resolveMeasureAccidental(n.midiNote, tieIn);
                     float ny = isBass
                         ? ((step == 28) ? midY : (bassA3Y + (26 - step) * stepH))
                         : ((step == 28) ? midY : (trebleE4Y - (step - 30) * stepH));
@@ -852,15 +933,15 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
                     else if (st.isWaiting) col = pal.accentBrass;
                     else                   col = isBass ? pal.handLeft : pal.handRight;
 
-                    HeadItem hi{ n.midiNote, step, acc, n.finger, ny, 0.0f, col, st.isWaiting };
-                    if (!events.empty() && std::fabs(events.back().beat - n.startBeat) < 0.03) {
+                    HeadItem hi{ n.midiNote, step, acc, tieIn ? 0 : n.finger, ny, 0.0f, col, st.isWaiting && !tieIn, tieIn, tieOut };
+                    if (!events.empty() && std::fabs(events.back().beat - segStart) < 0.03) {
                         events.back().heads.push_back(hi);
-                        events.back().dur = std::min(events.back().dur, n.durationBeat);
-                        if (st.isWaiting) events.back().stemCol = pal.accentBrass;
+                        events.back().dur = std::min(events.back().dur, segDur);
+                        if (st.isWaiting && !tieIn) events.back().stemCol = pal.accentBrass;
                     } else {
                         ChordEvent ev{};
-                        ev.beat = n.startBeat;
-                        ev.dur  = n.durationBeat;
+                        ev.beat = segStart;
+                        ev.dur  = segDur;
                         ev.x    = nx;
                         ev.isBass = isBass;
                         ev.stemCol = col;
@@ -1096,6 +1177,21 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
                             p.setBrush(hi.col);
                             p.drawEllipse(QPointF(nx + rx + 3.2f, ny - stepH * 0.25f), 1.8f, 1.8f);
                         }
+
+                        // Curved Bezier Tie Arcs across barlines & system breaks
+                        bool curveUp = ev.isWhole ? (!isBass) : ev.stemDown;
+                        if (hi.tieOut) {
+                            float tStart = nx + rx * 1.15f;
+                            float tEnd = (bOff + 1 < barsInThisSys)
+                                ? (bx1 + notePadL - rx * 1.15f)
+                                : (bx1 - 2.0f);
+                            drawTaperedTieArc(p, tStart, tEnd, ny, curveUp, stepH, hi.col);
+                        }
+                        if (hi.tieIn && bOff == 0) {
+                            float tStart = std::max(bx0 + 2.0f, nx - rx * 3.0f);
+                            float tEnd   = nx - rx * 1.15f;
+                            drawTaperedTieArc(p, tStart, tEnd, ny, curveUp, stepH, hi.col);
+                        }
                     }
 
                     // Fingering label placed cleanly clear of stems/beams
@@ -1167,6 +1263,21 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
                             prevEnd = std::max(prevEnd, sp.second);
                         }
                         if (barBeats - prevEnd >= 0.42) drawRestsInGap(prevEnd, barBeats);
+                    }
+                }
+            }
+
+            // Dynamic Markings (pp / p / mp / mf / f / ff) centered cleanly between Treble & Bass staves
+            if (!song_->dynamics.empty()) {
+                QFont dynFont("Georgia", std::max(10, static_cast<int>(stepH * 1.85f)), QFont::Bold, true);
+                p.setFont(dynFont);
+                p.setPen(pal.textPrimary);
+                for (const auto& dm : song_->dynamics) {
+                    if (dm.beat >= mStart - 1e-4 && dm.beat < mEnd - 1e-4) {
+                        double frac = std::clamp((dm.beat - mStart) / barBeats, 0.0, 0.95);
+                        float dx = bx0 + notePadL + static_cast<float>(frac) * usableW;
+                        p.drawText(QRectF(dx - 18.0f, midY - stepH * 1.6f, 36.0f, stepH * 3.2f),
+                                   Qt::AlignCenter, QString::fromStdWString(dm.text));
                     }
                 }
             }
@@ -1314,14 +1425,14 @@ void SheetMusicWidget::paintStatusOverlays(QPainter& p, const DesignPalette& pal
     const float W = static_cast<float>(width());
     const float H = static_cast<float>(height());
 
-    // Active Repeat Pass Badge in top-left corner
+    // Active Repeat Pass Badge tucked neatly at bottom-left (never overlaps Page 1 title!)
     if (!repeatPassText_.isEmpty() && mode_ == SheetDisplayMode::FullScore) {
-        QRectF rpill(18.0f, 10.0f, 186.0f, 26.0f);
+        QRectF rpill(26.0f, H - 38.0f, 164.0f, 24.0f);
         QColor bg = pal.bgElevated;
         bg.setAlphaF(0.92);
         p.setPen(QPen(pal.accentBrass, 1.1));
         p.setBrush(bg);
-        p.drawRoundedRect(rpill, 13.0, 13.0);
+        p.drawRoundedRect(rpill, 12.0, 12.0);
         p.setFont(QFont("Microsoft YaHei UI", 8, QFont::DemiBold));
         p.setPen(pal.accentBrass);
         p.drawText(rpill, Qt::AlignCenter, repeatPassText_);
