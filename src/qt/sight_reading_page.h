@@ -59,6 +59,7 @@ signals:
     void hintNotesChanged(const std::vector<int>& hintMidiNotes);
     void audioDemoRequested(const std::vector<DemoNoteEvent>& events);
     void rhythmClickRequested(bool accented);
+    void noteMistakeRecorded(int midiNote);
 
 private:
     void buildUi();

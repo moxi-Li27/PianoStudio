@@ -1238,6 +1238,7 @@ void SightReadingPage::recordMistake(int wrongNote) {
         auto& st = noteStats_[m];
         st.attempts++;
         st.misses++;
+        emit noteMistakeRecorded(m);
     }
 
     NoteInfo wInfo = MusicTheory::getNoteInfo(wrongNote, currentQ_.preferFlats);

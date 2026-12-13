@@ -530,6 +530,15 @@ public:
         topRow->addWidget(title);
         topRow->addStretch();
 
+        auto* statsBtn = new QPushButton(QStringLiteral("📊 练琴报告"), this);
+        statsBtn->setProperty("accent", true);
+        statsBtn->setCursor(Qt::PointingHandCursor);
+        connect(statsBtn, &QPushButton::clicked, this, [this]() {
+            statsRequested_ = true;
+            reject();
+        });
+        topRow->addWidget(statsBtn);
+
         auto* openDirBtn = new QPushButton(QStringLiteral("打开 songs 教材文件夹"), this);
         openDirBtn->setCursor(Qt::PointingHandCursor);
         connect(openDirBtn, &QPushButton::clicked, this, [this]() {
@@ -665,10 +674,12 @@ public:
     }
 
     int chosenIndex() const { return chosenIndex_; }
+    bool statsRequested() const { return statsRequested_; }
 
 private:
     SongLibrary& lib_;
     int chosenIndex_ = 0;
+    bool statsRequested_ = false;
 };
 
 // ============================================================================
@@ -1118,6 +1129,8 @@ void WaterfallPage::openCourseDrawer() {
     CourseDrawerDialog dlg(library_, currentSongIndex_, practiceSummaryText_, theme_, this);
     if (dlg.exec() == QDialog::Accepted) {
         loadSongByIndex(dlg.chosenIndex());
+    } else if (dlg.statsRequested()) {
+        emit practiceStatsRequested();
     }
 }
 
@@ -1461,6 +1474,7 @@ void WaterfallPage::onKeyStatesUpdated(const std::array<KeyVisualState, 128>& ke
         }
         wrongLiveNotes_ = { midi };
         wrongNoteClearTimer_ = 0.65f;
+        emit noteMistakeRecorded(midi);
     };
 
     if (playing_ && !lessonFinished_ && !currentSong_.notes.empty()) {

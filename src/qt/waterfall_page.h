@@ -65,6 +65,8 @@ signals:
     void autoNoteOff(int midiNote);
     void countInClickRequested(bool accented);
     void statusNotice(const QString& msg, bool isWarning = false);
+    void noteMistakeRecorded(int midiNote);
+    void practiceStatsRequested();
 
 private:
     void buildUi();

@@ -15,6 +15,7 @@
 #include <QMainWindow>
 #include <array>
 #include <cstdint>
+#include <map>
 #include <unordered_map>
 #include <vector>
 
@@ -61,6 +62,7 @@ private:
     void showMetronomeMenu(const QPoint& globalPos);
     void openQuickScoreImport();
     void openRecordingsLibrary();
+    void openPracticeStats();
     void reviewCurrentRecording();
     void playSavedRecordingFile(const QString& midiPath);
     void openAudioSettings();
@@ -131,12 +133,14 @@ private:
     std::vector<int> activeDemoNotes_;
     std::array<bool, 128> prevTheoryPressed_{};
 
-    // Daily active practice stats
+    // Daily active practice stats & 7-day history + per-note weak-spot counts
     QString practiceDate_;
     double todayPracticeSec_ = 0.0;
     int practiceStreakDays_ = 1;
     int totalNotesPlayed_ = 0;
     float activePracticeGraceSec_ = 0.0f;
+    std::map<QString, double> dailyHistorySec_;
+    std::array<int, 128> noteErrorCounts_{};
 
     // Right inspector widgets
     QLabel* chordSymbolLbl_ = nullptr;

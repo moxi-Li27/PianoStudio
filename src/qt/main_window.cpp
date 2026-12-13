@@ -1,5 +1,6 @@
 #include "main_window.h"
 #include "audio_settings_dialog.h"
+#include "practice_stats_dialog.h"
 #include "recordings_dialog.h"
 #include "score_import_dialog.h"
 
@@ -242,6 +243,9 @@ void PianoMainWindow::buildUi() {
     connect(sightReadingPage_, &SightReadingPage::rhythmClickRequested, this, [this](bool accented) {
         audio_.triggerCountInClick(accented);
     });
+    connect(sightReadingPage_, &SightReadingPage::noteMistakeRecorded, this, [this](int midi) {
+        if (midi >= 21 && midi <= 108) noteErrorCounts_[midi]++;
+    });
     connect(waterfallPage_, &WaterfallPage::hintNotesChanged, this, [this](const std::vector<int>& notes) {
         if (pianoWidget_ && activeTab_ == 2) pianoWidget_->setHintNotes(notes);
     });
@@ -261,6 +265,10 @@ void PianoMainWindow::buildUi() {
         audio_.triggerCountInClick(accented);
     });
     connect(waterfallPage_, &WaterfallPage::statusNotice, this, &PianoMainWindow::showNotice);
+    connect(waterfallPage_, &WaterfallPage::noteMistakeRecorded, this, [this](int midi) {
+        if (midi >= 21 && midi <= 108) noteErrorCounts_[midi]++;
+    });
+    connect(waterfallPage_, &WaterfallPage::practiceStatsRequested, this, &PianoMainWindow::openPracticeStats);
     connect(theoryGuidePage_, &TheoryGuidePage::demoSequenceRequested, this, &PianoMainWindow::playDemoSequence);
     connect(theoryGuidePage_, &TheoryGuidePage::scaleHighlightRequested, this, [this](int scaleIdx) {
         selectScaleHelper(scaleIdx, true);
@@ -515,9 +523,17 @@ QWidget* PianoMainWindow::buildFreePlayPage() {
     auto* dynTop = new QHBoxLayout();
     auto* dynHdr = new QLabel(QStringLiteral("双手力度均衡"), dynCard);
     dynHdr->setProperty("sectionTitle", true);
+    auto* statsMiniBtn = new QPushButton(QStringLiteral("成长报告"), dynCard);
+    statsMiniBtn->setProperty("chip", true);
+    statsMiniBtn->setFocusPolicy(Qt::NoFocus);
+    statsMiniBtn->setCursor(Qt::PointingHandCursor);
+    statsMiniBtn->setToolTip(QStringLiteral("查看最近 7 天练琴统计、三册课程进度与 88 键错音热力图"));
+    connect(statsMiniBtn, &QPushButton::clicked, this, &PianoMainWindow::openPracticeStats);
     pedalLampLbl_ = new QLabel(QStringLiteral("踏板 Ped"), dynCard);
     pedalLampLbl_->setProperty("muted", true);
     dynTop->addWidget(dynHdr);
+    dynTop->addSpacing(6);
+    dynTop->addWidget(statsMiniBtn);
     dynTop->addStretch();
     dynTop->addWidget(pedalLampLbl_);
     dynLay->addLayout(dynTop);
@@ -855,6 +871,34 @@ void PianoMainWindow::openRecordingsLibrary() {
             switchTab(2);
             showNotice(QStringLiteral("已将历史录音载入复盘视图（可自由切换瀑布流/整曲五线谱）"));
         }
+    });
+    dlg.exec();
+}
+
+void PianoMainWindow::openPracticeStats() {
+    PracticeStatsSnapshot snap{};
+    snap.todaySec = todayPracticeSec_;
+    snap.streakDays = practiceStreakDays_;
+    snap.totalNotes = totalNotesPlayed_;
+    snap.noteErrors = noteErrorCounts_;
+
+    QDate today = QDate::currentDate();
+    QString todayIso = today.toString(Qt::ISODate);
+    dailyHistorySec_[todayIso] = todayPracticeSec_;
+
+    snap.last7Days.reserve(7);
+    for (int d = 6; d >= 0; --d) {
+        QDate dt = today.addDays(-d);
+        QString iso = dt.toString(Qt::ISODate);
+        double sec = dailyHistorySec_.count(iso) ? dailyHistorySec_[iso] : 0.0;
+        snap.last7Days.push_back({ dt.toString("MM/dd"), sec / 60.0 });
+    }
+
+    PracticeStatsDialog dlg(snap, songLibrary_, theme_, this);
+    connect(&dlg, &PracticeStatsDialog::resetMistakesRequested, this, [this]() {
+        noteErrorCounts_.fill(0);
+        saveUserSettings();
+        showNotice(QStringLiteral("已清空 88 键错音热力图统计"));
     });
     dlg.exec();
 }
@@ -1565,11 +1609,33 @@ void PianoMainWindow::saveUserSettings() {
     s.setValue("transpose", synth_.transpose());
     s.endGroup();
 
+    QString todayIso = practiceDate_.isEmpty() ? QDate::currentDate().toString(Qt::ISODate) : practiceDate_;
+    dailyHistorySec_[todayIso] = todayPracticeSec_;
+
     s.beginGroup("Practice");
-    s.setValue("date", practiceDate_.isEmpty() ? QDate::currentDate().toString(Qt::ISODate) : practiceDate_);
+    s.setValue("date", todayIso);
     s.setValue("todaySec", todayPracticeSec_);
     s.setValue("streakDays", practiceStreakDays_);
     s.setValue("totalNotes", totalNotesPlayed_);
+    s.endGroup();
+
+    s.beginGroup("PracticeHistory");
+    QDate cutoff = QDate::currentDate().addDays(-14);
+    for (const auto& kv : dailyHistorySec_) {
+        QDate d = QDate::fromString(kv.first, Qt::ISODate);
+        if (d.isValid() && d >= cutoff && kv.second > 0.1) {
+            s.setValue(kv.first, kv.second);
+        }
+    }
+    s.endGroup();
+
+    s.beginGroup("NoteErrors");
+    s.remove("");
+    for (int m = 21; m <= 108; ++m) {
+        if (noteErrorCounts_[m] > 0) {
+            s.setValue(QString::number(m), noteErrorCounts_[m]);
+        }
+    }
     s.endGroup();
     s.sync();
 }
@@ -1670,6 +1736,23 @@ void PianoMainWindow::loadUserSettings() {
             practiceStreakDays_ = s.value("streakDays", 1).toInt() + 1;
         } else {
             practiceStreakDays_ = 1;
+        }
+    }
+    s.endGroup();
+    s.beginGroup("PracticeHistory");
+    for (const QString& k : s.childKeys()) {
+        dailyHistorySec_[k] = std::max(0.0, s.value(k, 0.0).toDouble());
+    }
+    s.endGroup();
+    dailyHistorySec_[todayStr] = todayPracticeSec_;
+
+    s.beginGroup("NoteErrors");
+    noteErrorCounts_.fill(0);
+    for (const QString& k : s.childKeys()) {
+        bool ok = false;
+        int m = k.toInt(&ok);
+        if (ok && m >= 21 && m <= 108) {
+            noteErrorCounts_[m] = std::max(0, s.value(k, 0).toInt());
         }
     }
     s.endGroup();

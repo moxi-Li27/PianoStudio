@@ -47,6 +47,8 @@ set(QT_UI_SOURCES
     src/qt/score_import_dialog.cpp
     src/qt/recordings_dialog.h
     src/qt/recordings_dialog.cpp
+    src/qt/practice_stats_dialog.h
+    src/qt/practice_stats_dialog.cpp
     src/qt/waterfall_page.h
     src/qt/waterfall_page.cpp
     src/qt/audio_settings_dialog.h
