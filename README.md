@@ -6,6 +6,19 @@
 
 ---
 
+## 界面预览 Screenshots
+
+### 自由弹奏 · 深色黑曜石模式（矢量大谱表 + 实时和弦 + 音阶高亮 + 88 键键盘）
+![PianoStudio 自由弹奏深色模式](docs/screenshots/free-play-dark.png)
+
+### 整曲五线谱 · 浅色精装纸谱双页对开模式（Bravura 出版级音符 + 指法 + 自动休止符）
+![PianoStudio 双页五线谱浅色纸谱模式](docs/screenshots/sheet-music-light.png)
+
+### 课程练曲 · 像素级对齐瀑布流跟弹（等待模式 + 指法 + 变速 + A–B 循环）
+![PianoStudio 瀑布流跟弹模式](docs/screenshots/waterfall-dark.png)
+
+---
+
 ## 核心特性 Highlights
 
 ### 1. 超低延迟原生音频与全品牌硬件兼容
