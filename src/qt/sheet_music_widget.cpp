@@ -1267,17 +1267,45 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
                 }
             }
 
-            // Dynamic Markings (pp / p / mp / mf / f / ff) centered cleanly between Treble & Bass staves
+            // Dynamic Markings (pp / p / mp / mf / f / ff) with automatic notehead collision avoidance
             if (!song_->dynamics.empty()) {
                 QFont dynFont("Georgia", std::max(10, static_cast<int>(stepH * 1.85f)), QFont::Bold, true);
                 p.setFont(dynFont);
-                p.setPen(pal.textPrimary);
                 for (const auto& dm : song_->dynamics) {
                     if (dm.beat >= mStart - 1e-4 && dm.beat < mEnd - 1e-4) {
                         double frac = std::clamp((dm.beat - mStart) / barBeats, 0.0, 0.95);
                         float dx = bx0 + notePadL + static_cast<float>(frac) * usableW;
-                        p.drawText(QRectF(dx - 18.0f, midY - stepH * 1.6f, 36.0f, stepH * 3.2f),
-                                   Qt::AlignCenter, QString::fromStdWString(dm.text));
+
+                        // Collect nearby notehead Y positions to guarantee zero overlap
+                        std::vector<float> nearYs;
+                        for (const auto& n : song_->notes) {
+                            if (std::fabs(n.startBeat - dm.beat) <= 0.75) {
+                                int ns = MusicTheory::getDiatonicStep(n.midiNote, preferFlats);
+                                float ny = (n.hand == 1)
+                                    ? ((ns == 28) ? midY : (bassA3Y + (26 - ns) * stepH))
+                                    : ((ns == 28) ? midY : (trebleE4Y - (ns - 30) * stepH));
+                                nearYs.push_back(ny);
+                            }
+                        }
+
+                        auto isClearY = [&](float cy) -> bool {
+                            for (float ny : nearYs) {
+                                if (std::fabs(ny - cy) < stepH * 2.15f) return false;
+                            }
+                            return true;
+                        };
+
+                        // Priority: inter-staff center (if completely clear of notes) -> cleanly below bass staff (never touches staff lines!)
+                        float dy = midY;
+                        if (!isClearY(midY)) {
+                            float maxNearY = botLineY;
+                            for (float ny : nearYs) maxNearY = std::max(maxNearY, ny);
+                            dy = std::max(botLineY + stepH * 2.7f, maxNearY + stepH * 2.8f);
+                        }
+
+                        QRectF dRect(dx - 18.0f, dy - stepH * 1.55f, 36.0f, stepH * 3.1f);
+                        p.setPen(pal.textPrimary);
+                        p.drawText(dRect, Qt::AlignCenter, QString::fromStdWString(dm.text));
                     }
                 }
             }
