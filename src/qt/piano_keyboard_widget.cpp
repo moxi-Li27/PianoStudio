@@ -25,6 +25,63 @@ float easeOutCubic(float t) {
     return 1.0f - u * u * u;
 }
 
+QString pcKeyLabelForMidi(int midi, int baseMidi, PcKeyLayout layout) {
+    if (layout == PcKeyLayout::ThreeRow21) {
+        static const int kWhiteOffs[21] = {
+            0, 2, 4, 5, 7, 9, 11,
+            12, 14, 16, 17, 19, 21, 23,
+            24, 26, 28, 29, 31, 33, 35
+        };
+        static const char* kLabels[21] = {
+            "Z", "X", "C", "V", "B", "N", "M",
+            "A", "S", "D", "F", "G", "H", "J",
+            "Q", "W", "E", "R", "T", "Y", "U"
+        };
+        int off = midi - baseMidi;
+        for (int i = 0; i < 21; ++i) {
+            if (kWhiteOffs[i] == off) return QString::fromLatin1(kLabels[i]);
+            if (kWhiteOffs[i] + 1 == off && MusicTheory::isBlackKey(midi)) {
+                return QStringLiteral("⇧");
+            }
+        }
+        return {};
+    }
+
+    if (layout == PcKeyLayout::AutoPiano61) {
+        // Exact AutoPiano / VirtualPiano 61-key layout: 36 white keys C2 (36) .. C7 (96)
+        static const char* kWhiteLabels[36] = {
+            "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
+            "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P",
+            "A", "S", "D", "F", "G", "H", "J", "K", "L",
+            "Z", "X", "C", "V", "B", "N", "M"
+        };
+        if (midi < 36 || midi > 96) return {};
+        if (MusicTheory::isBlackKey(midi)) {
+            return (midi >= 37 && midi <= 95) ? QStringLiteral("⇧") : QString{};
+        }
+        int wi = 0;
+        for (int m = 36; m <= 96; ++m) {
+            if (!MusicTheory::isBlackKey(m)) {
+                if (m == midi && wi < 36) return QString::fromLatin1(kWhiteLabels[wi]);
+                wi++;
+            }
+        }
+        return {};
+    }
+
+    // DawChromatic: 29 chromatic keys
+    static const char* kDawLabels[29] = {
+        "Z", "S", "X", "D", "C", "V", "G", "B", "H", "N", "J", "M",
+        "Q", "2", "W", "3", "E", "R", "5", "T", "6", "Y", "7", "U",
+        "I", "9", "O", "0", "P"
+    };
+    int off = midi - baseMidi;
+    if (off >= 0 && off < 29) {
+        return QString::fromLatin1(kDawLabels[off]);
+    }
+    return {};
+}
+
 } // namespace
 
 PianoKeyboardWidget::PianoKeyboardWidget(QWidget* parent) : QWidget(parent) {
@@ -88,6 +145,13 @@ void PianoKeyboardWidget::setHintNotes(const std::vector<int>& hintMidiNotes) {
     for (int n : hintMidiNotes) {
         if (n >= 0 && n < 128) hintNotes_[n] = true;
     }
+    update();
+}
+
+void PianoKeyboardWidget::setPcKeyMap(bool enabled, int baseMidiNote, PcKeyLayout layout) {
+    pcKeyMapEnabled_ = enabled;
+    pcKeyBaseMidi_ = std::clamp(baseMidiNote, 24, 72);
+    pcKeyLayout_ = layout;
     update();
 }
 
@@ -337,6 +401,24 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
             p.drawEllipse(QPointF(kr.center().x(), kr.bottom() - 23.0f), 3.3f, 3.3f);
         }
 
+        if (pcKeyMapEnabled_) {
+            QString keyCap = pcKeyLabelForMidi(m, pcKeyBaseMidi_, pcKeyLayout_);
+            if (!keyCap.isEmpty()) {
+                float capW = std::min(16.0f, whiteW - 4.0f);
+                float capH = 14.0f;
+                float capY = (m == 60) ? (kr.bottom() - 44.0f) : (kr.bottom() - 36.0f);
+                QRectF capR(kr.center().x() - capW * 0.5f, capY, capW, capH);
+                p.setPen(QPen(ka.glow > 0.35f ? QColor("#FFFFFF") : pal.accentBrass, 0.9));
+                QColor capBg = ka.glow > 0.35f ? pal.accentBrass : QColor(24, 24, 30, 215);
+                p.setBrush(capBg);
+                p.drawRoundedRect(capR, 3.0, 3.0);
+                p.setFont(QFont("Consolas", 7, QFont::Bold));
+                p.setPen(QColor("#F7F3EA"));
+                p.drawText(capR, Qt::AlignCenter, keyCap);
+                p.setFont(lblFont);
+            }
+        }
+
         bool isC = (m % 12 == 0);
         if (showNoteLabels_ && (isC || whiteW >= 20.0f || ka.glow > 0.15f)) {
             NoteInfo ni = MusicTheory::getNoteInfo(m, false);
@@ -387,6 +469,22 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
         } else if (MusicTheory::isNoteInScale(m, selectedScaleIndex_) && ka.glow < 0.15f) {
             p.setBrush(QColor("#5CA984"));
             p.drawEllipse(QPointF(centerX[m], kr.bottom() - 12.0f), 2.8f, 2.8f);
+        }
+
+        if (pcKeyMapEnabled_) {
+            QString keyCap = pcKeyLabelForMidi(m, pcKeyBaseMidi_, pcKeyLayout_);
+            if (!keyCap.isEmpty()) {
+                float capW = std::min(13.0f, blackW - 2.0f);
+                float capH = 13.0f;
+                QRectF capR(centerX[m] - capW * 0.5f, kr.bottom() - 22.0f, capW, capH);
+                p.setPen(QPen(pal.accentBrass, 0.8));
+                p.setBrush(QColor(30, 30, 38, 225));
+                p.drawRoundedRect(capR, 2.5, 2.5);
+                p.setFont(QFont("Consolas", 7, QFont::Bold));
+                p.setPen(QColor("#F3EFE6"));
+                p.drawText(capR, Qt::AlignCenter, keyCap);
+                p.setFont(lblFont);
+            }
         }
     }
 }

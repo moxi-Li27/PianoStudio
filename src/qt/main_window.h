@@ -15,6 +15,7 @@
 #include <QMainWindow>
 #include <array>
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 class QLabel;
@@ -35,6 +36,9 @@ public:
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
+    void keyReleaseEvent(QKeyEvent* event) override;
+    bool focusNextPrevChild(bool next) override;
+    void changeEvent(QEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
@@ -65,6 +69,12 @@ private:
     void loadSoundFontFile(const QString& path);
     void saveRecordingDialog();
     void toggleFullscreenMode();
+    void showPcKeyMenu(const QPoint& globalPos);
+    void setPcKeyPlayEnabled(bool enabled, bool announce = true);
+    void setPcKeyLayout(PcKeyLayout layout, bool announce = true);
+    void releaseAllPcKeys();
+    int mapQtKeyToCanonicalSlot(int qtKey) const;
+    int slotToMidiNote(int slot, bool shiftHeld) const;
     void showNotice(const QString& msg, bool isWarning = false);
 
     void onUiTick();
@@ -88,7 +98,13 @@ private:
     bool showSolfege_ = false;
     bool animationsEnabled_ = true;
     bool keyboardVisible_ = true;
+    bool pcKeyPlayEnabled_ = false;
+    PcKeyLayout pcKeyLayout_ = PcKeyLayout::ThreeRow21;
+    int pcKeyBaseMidi_ = 48; // C3..B5 (ThreeRow21) / C3..E5 (DawChromatic)
+    bool pcSustainHeld_ = false;
+    std::unordered_map<int, int> activePcKeys_;
     double lastTickSec_ = 0.0;
+    double lastHotplugCheckSec_ = 0.0;
 
     // Header widgets
     std::array<QPushButton*, 4> navBtns_{};
@@ -98,6 +114,7 @@ private:
     QPushButton* metroToggleBtn_ = nullptr;
     QPushButton* metroMenuBtn_ = nullptr;
     QPushButton* audioStatusBtn_ = nullptr;
+    QPushButton* pcKeyBtn_ = nullptr;
     QPushButton* keyboardToggleBtn_ = nullptr;
     QPushButton* themeBtn_ = nullptr;
     QPushButton* fullscreenBtn_ = nullptr;

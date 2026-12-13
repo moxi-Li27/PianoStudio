@@ -33,6 +33,12 @@ struct KeyVisualState {
     bool fromPlayback = false;   // true if triggered by recorder playback
 };
 
+enum class MidiHotplugEvent {
+    None = 0,
+    Connected,
+    Disconnected
+};
+
 class MidiInputManager {
 public:
     using EventCallback = std::function<void(const MidiMessage&)>;
@@ -42,8 +48,9 @@ public:
 
     std::vector<MidiDeviceInfo> enumerateDevices() const;
     bool openDevice(UINT deviceId);
-    bool openPreferredDevice(); // prefers Roland Digital Piano
+    bool openPreferredDevice(); // prefers digital piano / MIDI keyboard brands
     void closeDevice();
+    MidiHotplugEvent pollHotplug();
 
     bool isConnected() const { return connected_.load(std::memory_order_acquire); }
     int currentDeviceId() const { return currentDeviceId_.load(std::memory_order_acquire); }
@@ -62,7 +69,7 @@ public:
     void getKeyStates(std::array<KeyVisualState, 128>& outStates, bool& outSustainPedal,
                       float& outLeftVelAvg, float& outRightVelAvg) const;
 
-    // Optional MIDI Output to Roland Digital Piano (for playback & tone switching)
+    // Optional MIDI Output to connected hardware piano (for playback & accompaniment)
     bool openPreferredOutput();
     void closeOutput();
     bool isOutputConnected() const { return outConnected_.load(std::memory_order_acquire); }
@@ -86,6 +93,7 @@ private:
     mutable std::mutex infoMutex_;
     std::wstring currentName_;
     std::wstring lastError_;
+    size_t lastSeenDevCount_ = 0;
 
     mutable std::mutex callbackMutex_;
     EventCallback realtimeCallback_;

@@ -10,6 +10,12 @@
 
 namespace piano::qtui {
 
+enum class PcKeyLayout {
+    ThreeRow21   = 0, // Z-M (C3-B3), A-J (C4-B4), Q-U (C5-B5), Shift=Black, Tab=Sustain
+    AutoPiano61  = 1, // 1-0, Q-P, A-L, Z-M (C2-C7, 36 white + 25 Shift black = 61 keys), Tab=Sustain
+    DawChromatic = 2  // Z-M + S/D/G/H/J & Q-P + 2/3/5/6/7/9/0 (29 chromatic keys), Shift=Sustain
+};
+
 class PianoKeyboardWidget : public QWidget {
     Q_OBJECT
 public:
@@ -30,6 +36,7 @@ public:
     void setAnimationsEnabled(bool enabled);
     void setSelectedScaleIndex(int idx);
     void setHintNotes(const std::vector<int>& hintMidiNotes);
+    void setPcKeyMap(bool enabled, int baseMidiNote, PcKeyLayout layout = PcKeyLayout::ThreeRow21);
 
     void updateLiveState(const std::array<KeyVisualState, 128>& keys, float dt, bool sustainPedal = false);
 
@@ -73,6 +80,9 @@ private:
     bool showSolfege_ = false;
     bool animationsEnabled_ = true;
     int selectedScaleIndex_ = 0;
+    bool pcKeyMapEnabled_ = false;
+    int pcKeyBaseMidi_ = 48;
+    PcKeyLayout pcKeyLayout_ = PcKeyLayout::ThreeRow21;
     std::array<bool, 128> hintNotes_{};
     float hintPulsePhase_ = 0.0f;
     bool sustainPedal_ = false;

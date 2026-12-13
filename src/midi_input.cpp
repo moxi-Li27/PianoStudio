@@ -134,6 +134,58 @@ void MidiInputManager::closeDevice() {
     releaseAllNotes();
 }
 
+MidiHotplugEvent MidiInputManager::pollHotplug() {
+    auto devices = enumerateDevices();
+    if (connected_.load(std::memory_order_acquire)) {
+        std::wstring activeName;
+        {
+            std::lock_guard<std::mutex> lock(infoMutex_);
+            activeName = currentName_;
+            lastSeenDevCount_ = devices.size();
+        }
+        bool stillPresent = false;
+        for (const auto& d : devices) {
+            if (d.name == activeName) {
+                stillPresent = true;
+                break;
+            }
+        }
+        if (!stillPresent) {
+            closeDevice();
+            closeOutput();
+            {
+                std::lock_guard<std::mutex> lock(infoMutex_);
+                currentName_.clear();
+                lastError_ = L"MIDI 键盘已断开连接";
+            }
+            return MidiHotplugEvent::Disconnected;
+        }
+        return MidiHotplugEvent::None;
+    }
+
+    // Disconnected: attempt automatic reconnect when devices exist
+    if (devices.empty()) {
+        std::lock_guard<std::mutex> lock(infoMutex_);
+        lastSeenDevCount_ = 0;
+        return MidiHotplugEvent::None;
+    }
+
+    // Reconnect immediately when device list changed (or first time seen)
+    bool countChanged = false;
+    {
+        std::lock_guard<std::mutex> lock(infoMutex_);
+        countChanged = (devices.size() != lastSeenDevCount_);
+        lastSeenDevCount_ = devices.size();
+    }
+    if (countChanged || !devices.empty()) {
+        if (openPreferredDevice()) {
+            openPreferredOutput();
+            return MidiHotplugEvent::Connected;
+        }
+    }
+    return MidiHotplugEvent::None;
+}
+
 std::wstring MidiInputManager::currentDeviceName() const {
     std::lock_guard<std::mutex> lock(infoMutex_);
     return currentName_;
