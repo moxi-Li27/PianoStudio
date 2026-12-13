@@ -1,0 +1,215 @@
+#pragma once
+
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace piano {
+
+enum class VelocityCurve {
+    Light = 0,   // Easier to play loud
+    Normal = 1,  // Standard linear-balanced
+    Heavy = 2    // Requires firmer touch
+};
+
+// Abstract synth interface so future VST3 / Pianoteq 9 plugin backend can plug in cleanly
+class ISynthEngine {
+public:
+    virtual ~ISynthEngine() = default;
+
+    virtual void setSampleRate(int sampleRate) = 0;
+    virtual void noteOn(uint8_t note, uint8_t velocity) = 0;
+    virtual void noteOff(uint8_t note) = 0;
+    virtual void controlChange(uint8_t cc, uint8_t value) = 0;
+    virtual void allNotesOff() = 0;
+
+    // Called from real-time audio thread (must be lock-free / zero-allocation)
+    virtual void render(float* interleavedStereo, int numFrames) = 0;
+
+    virtual void setMasterVolume(float volume) = 0;      // 0.0 .. 1.5
+    virtual void setReverbAmount(float amount) = 0;      // 0.0 .. 1.0
+    virtual void setTranspose(int semitones) = 0;        // -12 .. +12
+    virtual void setVelocityCurve(VelocityCurve curve) = 0;
+
+    virtual std::wstring activeSoundName() const = 0;
+    virtual int activeVoiceCount() const = 0;
+};
+
+struct Sf2Zone {
+    int keyLo = 0;
+    int keyHi = 127;
+    int velLo = 0;
+    int velHi = 127;
+    uint32_t sampleStart = 0;
+    uint32_t sampleEnd = 0;
+    uint32_t loopStart = 0;
+    uint32_t loopEnd = 0;
+    uint32_t sampleRate = 44100;
+    int rootKey = 60;
+    int coarseTune = 0;
+    int fineTuneCents = 0;
+    int sampleMode = 0; // 0=no loop, 1=continuous loop, 3=loop while held
+    float attackSec = 0.002f;
+    float decaySec = 3.0f;
+    float sustainLevel = 0.0f; // 0..1
+    float releaseSec = 0.35f;
+    float attenuationGain = 1.0f;
+    float pan = 0.0f;          // -1..+1
+};
+
+struct Sf2Bank {
+    std::wstring name;
+    std::wstring filePath;
+    std::vector<int16_t> pcmSamples;
+    std::vector<Sf2Zone> zones;
+};
+
+class PianoSynthEngine : public ISynthEngine {
+public:
+    PianoSynthEngine();
+    ~PianoSynthEngine() override = default;
+
+    // Load a SoundFont 2 (.sf2) file (takes Acoustic Grand Piano preset 0:0 or first available)
+    bool loadSoundFont(const std::wstring& filePath, std::wstring& outError);
+    void unloadSoundFont();
+    bool hasSoundFont() const;
+
+    void setSampleRate(int sampleRate) override;
+    void noteOn(uint8_t note, uint8_t velocity) override;
+    void noteOff(uint8_t note) override;
+    void controlChange(uint8_t cc, uint8_t value) override;
+    void allNotesOff() override;
+
+    void render(float* interleavedStereo, int numFrames) override;
+
+    void setMasterVolume(float volume) override { masterVolume_.store(volume, std::memory_order_relaxed); }
+    void setReverbAmount(float amount) override { reverbAmount_.store(amount, std::memory_order_relaxed); }
+    void setTranspose(int semitones) override { transpose_.store(semitones, std::memory_order_relaxed); }
+    void setVelocityCurve(VelocityCurve curve) override { velocityCurve_.store(static_cast<int>(curve), std::memory_order_relaxed); }
+
+    float masterVolume() const { return masterVolume_.load(std::memory_order_relaxed); }
+    float reverbAmount() const { return reverbAmount_.load(std::memory_order_relaxed); }
+    int transpose() const { return transpose_.load(std::memory_order_relaxed); }
+    VelocityCurve velocityCurve() const { return static_cast<VelocityCurve>(velocityCurve_.load(std::memory_order_relaxed)); }
+
+    std::wstring activeSoundName() const override;
+    int activeVoiceCount() const override { return activeVoices_.load(std::memory_order_relaxed); }
+
+private:
+    struct SynthCmd {
+        uint8_t type; // 1=NoteOn, 2=NoteOff, 3=CC, 4=AllOff
+        uint8_t d1;
+        uint8_t d2;
+    };
+
+    static constexpr int kCmdQueueSize = 512;
+    static constexpr int kMaxVoices = 96;
+    static constexpr int kMaxPartials = 7;
+
+    struct Voice {
+        bool active = false;
+        bool held = false;
+        bool sustained = false;
+        bool useSf2 = false;
+        uint8_t midiNote = 60;
+        uint8_t rawNote = 60; // before transpose
+        float gainL = 0.0f;
+        float gainR = 0.0f;
+        uint64_t age = 0;
+
+        // Envelope
+        enum class EnvStage { Attack, Decay, Sustain, Release, QuickKill } stage = EnvStage::Attack;
+        float env = 0.0f;
+        float attackRate = 0.01f;
+        float decayCoeff = 0.9999f;
+        float sustainLevel = 0.0f;
+        float releaseCoeff = 0.999f;
+
+        // SF2 playback state
+        const Sf2Zone* zone = nullptr;
+        double samplePos = 0.0;
+        double sampleStep = 1.0;
+        float lpState = 0.0f;
+        float lpCoeff = 1.0f; // velocity-controlled warmth lowpass filter
+
+        // Built-in acoustic piano model state
+        float partialPhase[kMaxPartials]{};
+        float partialInc[kMaxPartials]{};
+        float partialAmp[kMaxPartials]{};
+        float partialDecay[kMaxPartials]{};
+        float unisonPhase = 0.0f;
+        float unisonInc = 0.0f;
+        float hammerEnv = 0.0f;
+        float hammerLp = 0.0f;
+        uint32_t rngState = 0x12345678u;
+        int numPartials = 0;
+    };
+
+    // Lightweight stereo Schroeder reverb (zero allocation)
+    struct StereoReverb {
+        static constexpr int kNumCombs = 4;
+        static constexpr int kNumAllpass = 2;
+        static constexpr int kMaxBuf = 4096;
+
+        struct Comb {
+            float buf[kMaxBuf]{};
+            int size = 1000;
+            int idx = 0;
+            float filterStore = 0.0f;
+            float feedback = 0.80f;
+            float damp = 0.25f;
+        };
+        struct Allpass {
+            float buf[1024]{};
+            int size = 300;
+            int idx = 0;
+        };
+
+        Comb combL[kNumCombs];
+        Comb combR[kNumCombs];
+        Allpass apL[kNumAllpass];
+        Allpass apR[kNumAllpass];
+
+        void init(int sampleRate);
+        void reset();
+        void process(float inL, float inR, float& outL, float& outR);
+    };
+
+    void pushCmd(uint8_t type, uint8_t d1, uint8_t d2);
+    void processPendingCommands(const Sf2Bank* bank);
+    void triggerNoteOn(uint8_t rawNote, uint8_t velocity, const Sf2Bank* bank);
+    void triggerNoteOff(uint8_t rawNote);
+    void triggerSustain(bool down);
+    int allocateVoice();
+    float applyVelocityCurve(uint8_t velocity) const;
+
+    std::atomic<int> sampleRate_{44100};
+    std::atomic<float> masterVolume_{0.85f};
+    std::atomic<float> reverbAmount_{0.22f};
+    std::atomic<int> transpose_{0};
+    std::atomic<int> velocityCurve_{static_cast<int>(VelocityCurve::Normal)};
+    std::atomic<int> activeVoices_{0};
+
+    // SPSC/MPSC lock-free-friendly ring buffer (MIDI thread + UI thread -> audio thread)
+    std::mutex pushMutex_;
+    std::array<SynthCmd, kCmdQueueSize> cmdQueue_{};
+    std::atomic<int> cmdHead_{0};
+    std::atomic<int> cmdTail_{0};
+
+    // Shared pointer swap for SF2 bank
+    mutable std::mutex bankMutex_;
+    std::shared_ptr<const Sf2Bank> activeBank_;
+
+    // Audio-thread-only state
+    std::array<Voice, kMaxVoices> voices_{};
+    bool sustainDown_ = false;
+    uint64_t voiceCounter_ = 0;
+    StereoReverb reverb_;
+    int reverbSampleRate_ = 0;
+};
+
+} // namespace piano

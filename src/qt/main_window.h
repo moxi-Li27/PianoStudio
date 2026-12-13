@@ -1,0 +1,140 @@
+#pragma once
+
+#include "audio_engine.h"
+#include "grand_staff_widget.h"
+#include "midi_input.h"
+#include "piano_keyboard_widget.h"
+#include "recorder.h"
+#include "sight_reading_page.h"
+#include "song_library.h"
+#include "synth_engine.h"
+#include "theme_tokens.h"
+#include "theory_guide_page.h"
+#include "waterfall_page.h"
+
+#include <QMainWindow>
+#include <array>
+#include <cstdint>
+#include <vector>
+
+class QLabel;
+class QPushButton;
+class QStackedWidget;
+class QTimer;
+class ElaToggleSwitch;
+
+namespace piano::qtui {
+
+class VelocityMeterWidget;
+
+class PianoMainWindow : public QMainWindow {
+    Q_OBJECT
+public:
+    explicit PianoMainWindow(QWidget* parent = nullptr);
+    ~PianoMainWindow() override;
+
+protected:
+    void keyPressEvent(QKeyEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
+    void closeEvent(QCloseEvent* event) override;
+
+private:
+    void setupEngines();
+    void buildUi();
+    QWidget* buildTopHeaderBar();
+    QWidget* buildFreePlayPage();
+    QWidget* buildPlaceholderPage(const QString& title, const QString& desc);
+
+    void applyTheme(UiTheme theme);
+    void syncElaThemeColors(UiTheme theme);
+    void applyWindowsTitleBarTheme(UiTheme theme);
+    void switchTab(int index);
+    void selectScaleHelper(int scaleIndex, bool announce = true);
+    void playDemoSequence(const std::vector<DemoNoteEvent>& events);
+    void stopDemoNotes();
+
+    void showMetronomeMenu(const QPoint& globalPos);
+    void openQuickScoreImport();
+    void openRecordingsLibrary();
+    void reviewCurrentRecording();
+    void playSavedRecordingFile(const QString& midiPath);
+    void openAudioSettings();
+    void openSoundFontDialog();
+    void autoLoadSoundFont();
+    void loadSoundFontFile(const QString& path);
+    void saveRecordingDialog();
+    void toggleFullscreenMode();
+    void showNotice(const QString& msg, bool isWarning = false);
+
+    void onUiTick();
+    void updateTopStatusButtons();
+    QString settingsIniPath() const;
+    QString recordingsDirPath() const;
+    void loadUserSettings();
+    void saveUserSettings();
+    void updatePracticeSummary();
+
+    PianoSynthEngine synth_;
+    AudioEngine audio_;
+    MidiInputManager midi_;
+    MidiRecorder recorder_;
+    SongLibrary songLibrary_;
+
+    UiTheme theme_ = UiTheme::ObsidianDark;
+    int activeTab_ = 0;
+    int selectedScaleIndex_ = 0;
+    bool showNoteLabels_ = true;
+    bool showSolfege_ = false;
+    bool animationsEnabled_ = true;
+    bool keyboardVisible_ = true;
+    double lastTickSec_ = 0.0;
+
+    // Header widgets
+    std::array<QPushButton*, 4> navBtns_{};
+    QPushButton* recBtn_ = nullptr;
+    QPushButton* playRecBtn_ = nullptr;
+    QPushButton* saveRecBtn_ = nullptr;
+    QPushButton* metroToggleBtn_ = nullptr;
+    QPushButton* metroMenuBtn_ = nullptr;
+    QPushButton* audioStatusBtn_ = nullptr;
+    QPushButton* keyboardToggleBtn_ = nullptr;
+    QPushButton* themeBtn_ = nullptr;
+    QPushButton* fullscreenBtn_ = nullptr;
+
+    // Main stage & keyboard
+    QStackedWidget* stageStack_ = nullptr;
+    GrandStaffWidget* staffWidget_ = nullptr;
+    SightReadingPage* sightReadingPage_ = nullptr;
+    WaterfallPage* waterfallPage_ = nullptr;
+    TheoryGuidePage* theoryGuidePage_ = nullptr;
+    PianoKeyboardWidget* pianoWidget_ = nullptr;
+
+    uint64_t demoGeneration_ = 0;
+    std::vector<int> activeDemoNotes_;
+    std::array<bool, 128> prevTheoryPressed_{};
+
+    // Daily active practice stats
+    QString practiceDate_;
+    double todayPracticeSec_ = 0.0;
+    int practiceStreakDays_ = 1;
+    int totalNotesPlayed_ = 0;
+    float activePracticeGraceSec_ = 0.0f;
+
+    // Right inspector widgets
+    QLabel* chordSymbolLbl_ = nullptr;
+    QLabel* chordChineseLbl_ = nullptr;
+    QLabel* chordNotesLbl_ = nullptr;
+    std::vector<QPushButton*> scaleChips_;
+    VelocityMeterWidget* leftMeter_ = nullptr;
+    VelocityMeterWidget* rightMeter_ = nullptr;
+    QLabel* pedalLampLbl_ = nullptr;
+    ElaToggleSwitch* labelsSwitch_ = nullptr;
+    ElaToggleSwitch* solfegeSwitch_ = nullptr;
+    ElaToggleSwitch* animSwitch_ = nullptr;
+
+    QTimer* uiTimer_ = nullptr;
+    QString lastChordSym_;
+};
+
+} // namespace piano::qtui

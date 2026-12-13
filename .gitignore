@@ -1,0 +1,42 @@
+# Build & deployment outputs
+build_qt/
+dist_qt/
+build/
+out/
+*.zip
+*.exe
+*.dll
+*.obj
+*.o
+*.a
+*.lib
+*.pdb
+
+# Local machine state & user preferences
+settings.ini
+lesson_progress.txt
+ENVIRONMENT.md
+
+# Large optional SoundFont libraries & user personal scores/recordings
+soundfonts/*.sf2
+soundfonts/*.sf3
+recordings/*.mid
+recordings/*.midi
+songs/*.mid
+songs/*.midi
+songs/*.musicxml
+songs/*.xml
+songs/*.mxl
+songs/*/*
+
+# Keep directory structure placeholders
+!songs/.gitkeep
+!recordings/.gitkeep
+!soundfonts/README.txt
+
+# IDE & OS metadata
+.vscode/
+.idea/
+*.user
+.DS_Store
+Thumbs.db

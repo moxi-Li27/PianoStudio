@@ -1,0 +1,394 @@
+#include "piano_keyboard_widget.h"
+
+#include <QLinearGradient>
+#include <QMouseEvent>
+#include <QPainter>
+#include <algorithm>
+#include <cmath>
+
+namespace piano::qtui {
+
+namespace {
+
+QColor mixColor(const QColor& a, const QColor& b, float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return QColor::fromRgbF(
+        a.redF() + (b.redF() - a.redF()) * t,
+        a.greenF() + (b.greenF() - a.greenF()) * t,
+        a.blueF() + (b.blueF() - a.blueF()) * t,
+        a.alphaF() + (b.alphaF() - a.alphaF()) * t
+    );
+}
+
+float easeOutCubic(float t) {
+    float u = 1.0f - std::clamp(t, 0.0f, 1.0f);
+    return 1.0f - u * u * u;
+}
+
+} // namespace
+
+PianoKeyboardWidget::PianoKeyboardWidget(QWidget* parent) : QWidget(parent) {
+    setMouseTracking(true);
+    setFixedHeight(176);
+}
+
+void PianoKeyboardWidget::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    constexpr float kWhiteCount = 52.0f;
+    constexpr float kMaxWhiteW = 29.0f;
+    float availW = std::max(100.0f, static_cast<float>(width()) - 12.0f);
+    float totalW = std::min(availW, kWhiteCount * kMaxWhiteW);
+    float whiteW = totalW / kWhiteCount;
+    // Maintain authentic grand piano key proportion (~6.0 : 1 height-to-width ratio)
+    int idealKeyH = std::clamp(static_cast<int>(std::round(whiteW * 6.0f)), 118, 178);
+    int targetH = idealKeyH + 27; // 16px aura + 7px crimson felt + 4px bottom lip
+    if (height() != targetH) {
+        setFixedHeight(targetH);
+    }
+}
+
+void PianoKeyboardWidget::computeKeyColumns(float widgetWidth, std::array<KeyColumn, 128>& outCols) {
+    constexpr int kWhiteCount = 52;
+    constexpr float kMaxWhiteW = 29.0f;
+    const float availW = std::max(100.0f, widgetWidth - 12.0f);
+    const float totalW = std::min(availW, static_cast<float>(kWhiteCount) * kMaxWhiteW);
+    const float startX = (widgetWidth - totalW) * 0.5f;
+    const float whiteW = totalW / static_cast<float>(kWhiteCount);
+    const float blackW = whiteW * 0.60f;
+
+    std::array<float, 128> whiteX{};
+    int wi = 0;
+    for (int m = 21; m <= 108; ++m) {
+        if (!MusicTheory::isBlackKey(m)) {
+            whiteX[m] = startX + wi * whiteW;
+            outCols[m] = { whiteX[m], whiteW, whiteX[m] + whiteW * 0.5f, false };
+            wi++;
+        }
+    }
+    for (int m = 21; m <= 108; ++m) {
+        if (MusicTheory::isBlackKey(m)) {
+            float cx = whiteX[m - 1] + whiteW;
+            outCols[m] = { cx - blackW * 0.5f, blackW, cx, true };
+        }
+    }
+}
+
+void PianoKeyboardWidget::setTheme(UiTheme theme) { theme_ = theme; update(); }
+void PianoKeyboardWidget::setShowNoteLabels(bool show) { showNoteLabels_ = show; update(); }
+void PianoKeyboardWidget::setShowSolfege(bool show) { showSolfege_ = show; update(); }
+void PianoKeyboardWidget::setAnimationsEnabled(bool enabled) {
+    animationsEnabled_ = enabled;
+    if (!enabled) halos_.clear();
+    update();
+}
+void PianoKeyboardWidget::setSelectedScaleIndex(int idx) { selectedScaleIndex_ = idx; update(); }
+
+void PianoKeyboardWidget::setHintNotes(const std::vector<int>& hintMidiNotes) {
+    hintNotes_.fill(false);
+    for (int n : hintMidiNotes) {
+        if (n >= 0 && n < 128) hintNotes_[n] = true;
+    }
+    update();
+}
+
+void PianoKeyboardWidget::updateLiveState(const std::array<KeyVisualState, 128>& keys, float dt, bool sustainPedal) {
+    sustainPedal_ = sustainPedal;
+    hintPulsePhase_ += dt * 4.2f;
+    if (hintPulsePhase_ > 6.283185f) hintPulsePhase_ -= 6.283185f;
+    float fastRise = 1.0f - std::exp(-dt * 42.0f);
+    float spring   = 1.0f - std::exp(-dt * 16.0f);
+    float glowFade = 1.0f - std::exp(-dt * 7.5f);
+
+    for (int m = 21; m <= 108; ++m) {
+        const auto& kv = keys[m];
+        auto& ka = anims_[m];
+        bool active = kv.pressed || kv.sustained;
+
+        if (kv.pressed && !ka.wasPressed) {
+            ka.lastPlayback = kv.fromPlayback;
+            if (animationsEnabled_) {
+                halos_.push_back(Halo{
+                    m, 0.0f, 0.42f + 0.25f * (kv.velocity / 127.0f),
+                    0.35f + 0.65f * (kv.velocity / 127.0f), m < 60, kv.fromPlayback
+                });
+            }
+        }
+        if (kv.pressed) ka.lastPlayback = kv.fromPlayback;
+        ka.wasPressed = kv.pressed;
+
+        float targetPress = kv.pressed ? 1.0f : (kv.sustained ? 0.35f : 0.0f);
+        float targetGlow  = kv.pressed ? (0.45f + 0.55f * (kv.velocity / 127.0f))
+                                       : (kv.sustained ? 0.35f : 0.0f);
+
+        if (animationsEnabled_) {
+            ka.press += (targetPress - ka.press) * (kv.pressed ? fastRise : spring);
+            if (ka.press < 0.002f) ka.press = 0.0f;
+            ka.glow += (targetGlow - ka.glow) * (active ? fastRise : glowFade);
+            if (ka.glow < 0.002f) ka.glow = 0.0f;
+        } else {
+            ka.press = targetPress;
+            ka.glow = targetGlow;
+        }
+    }
+
+    for (auto& h : halos_) h.age += dt;
+    halos_.erase(std::remove_if(halos_.begin(), halos_.end(),
+                                [](const Halo& h) { return h.age >= h.life; }),
+                 halos_.end());
+    update();
+}
+
+int PianoKeyboardWidget::hitTest(const QPointF& pt) const {
+    for (const auto& g : geoms_) {
+        if (g.isBlack && g.rect.contains(pt)) return g.midi;
+    }
+    for (const auto& g : geoms_) {
+        if (!g.isBlack && g.rect.contains(pt)) return g.midi;
+    }
+    return -1;
+}
+
+void PianoKeyboardWidget::mousePressEvent(QMouseEvent* event) {
+    if (event->button() != Qt::LeftButton) return;
+    int k = hitTest(event->position());
+    if (k >= 0) {
+        mousePressedKey_ = k;
+        emit keyPressedByMouse(k, 92);
+    }
+}
+
+void PianoKeyboardWidget::mouseMoveEvent(QMouseEvent* event) {
+    int k = hitTest(event->position());
+    hoveredKey_ = k;
+    if (mousePressedKey_ >= 0 && k != mousePressedKey_) {
+        emit keyReleasedByMouse(mousePressedKey_);
+        mousePressedKey_ = k;
+        if (k >= 0) emit keyPressedByMouse(k, 92);
+    }
+    update();
+}
+
+void PianoKeyboardWidget::mouseReleaseEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && mousePressedKey_ >= 0) {
+        emit keyReleasedByMouse(mousePressedKey_);
+        mousePressedKey_ = -1;
+    }
+}
+
+void PianoKeyboardWidget::leaveEvent(QEvent*) {
+    hoveredKey_ = -1;
+    update();
+}
+
+void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setRenderHint(QPainter::TextAntialiasing, true);
+
+    const DesignPalette pal = getPalette(theme_);
+    geoms_.clear();
+    geoms_.reserve(88);
+
+    // Top 22px headroom reserved for subtle rising energy aura when animations are ON
+    const float auraBand = 16.0f;
+    const float bedTop = auraBand;
+    const float W = static_cast<float>(width());
+    const float H = static_cast<float>(height());
+
+    // Fill aura strip background seamlessly with main canvas
+    p.fillRect(QRectF(0, 0, W, bedTop), pal.bgCanvas);
+
+    // Shared single-source-of-truth 88-key columns (aspect-ratio preserved & centered on wide screens!)
+    std::array<KeyColumn, 128> cols{};
+    computeKeyColumns(W, cols);
+    const float bedLeft  = cols[21].x;
+    const float bedRight = cols[108].x + cols[108].width;
+    const float whiteW   = cols[21].width;
+    const float blackW   = cols[22].width;
+
+    std::array<float, 128> whiteX{};
+    std::array<float, 128> centerX{};
+    std::array<float, 128> keyW{};
+    for (int m = 21; m <= 108; ++m) {
+        whiteX[m]  = cols[m].x;
+        centerX[m] = cols[m].centerX;
+        keyW[m]    = cols[m].width;
+    }
+
+    // Subtle rising concert-brass/sapphire aura above active keys
+    if (animationsEnabled_) {
+        for (int m = 21; m <= 108; ++m) {
+            const auto& ka = anims_[m];
+            if (ka.glow <= 0.03f) continue;
+            QColor col = ka.lastPlayback ? pal.notePlayback : (m < 60 ? pal.handLeft : pal.handRight);
+            QLinearGradient g(0, bedTop, 0, 0);
+            QColor c0 = col; c0.setAlphaF(ka.glow * 0.45f);
+            QColor c1 = col; c1.setAlphaF(0.0);
+            g.setColorAt(0.0, c0);
+            g.setColorAt(1.0, c1);
+            p.fillRect(QRectF(centerX[m] - keyW[m] * 0.52f, 0, keyW[m] * 1.04f, bedTop), g);
+        }
+        for (const auto& h : halos_) {
+            float t = std::clamp(h.age / h.life, 0.0f, 1.0f);
+            float inv = 1.0f - t;
+            float y = bedTop - 2.0f - easeOutCubic(t) * (auraBand - 2.0f);
+            QColor col = h.isPlayback ? pal.notePlayback : (h.isLeft ? pal.handLeft : pal.handRight);
+            col.setAlphaF(inv * inv * 0.7f * h.strength);
+            p.setPen(Qt::NoPen);
+            p.setBrush(col);
+            p.drawEllipse(QPointF(centerX[h.midi], y), keyW[h.midi] * 0.45f, 2.2f);
+        }
+    }
+
+    // Keyboard bed & classic crimson felt strip framed cleanly around the 88 keys
+    p.fillRect(QRectF(0, bedTop, W, H - bedTop), pal.bgSurface);
+    p.setPen(QPen(pal.borderHairline, 1.0));
+    p.drawLine(QPointF(0, bedTop), QPointF(W, bedTop));
+
+    QLinearGradient feltGrad(0, bedTop + 1, 0, bedTop + 7);
+    if (sustainPedal_) {
+        feltGrad.setColorAt(0.0, pal.accentBrass.darker(115));
+        feltGrad.setColorAt(1.0, pal.accentBrass);
+    } else {
+        feltGrad.setColorAt(0.0, pal.feltCrimson.darker(135));
+        feltGrad.setColorAt(1.0, pal.feltCrimson);
+    }
+    p.fillRect(QRectF(bedLeft, bedTop + 1, bedRight - bedLeft, 6.0f), feltGrad);
+
+    // Sleek piano-lacquer side cheek-blocks when centered on wide/fullscreen displays
+    if (bedLeft > 10.0f) {
+        QColor trimCol = pal.borderHairline;
+        p.setPen(QPen(trimCol, 1.0));
+        p.drawLine(QPointF(bedLeft - 1.0f, bedTop), QPointF(bedLeft - 1.0f, H));
+        p.drawLine(QPointF(bedRight + 1.0f, bedTop), QPointF(bedRight + 1.0f, H));
+    }
+
+    if (sustainPedal_) {
+        QRectF pedPill(W * 0.5f - 34.0f, 1.0f, 68.0f, 14.0f);
+        p.setPen(QPen(pal.accentBrass, 1.0));
+        p.setBrush(pal.bgElevated);
+        p.drawRoundedRect(pedPill, 7.0, 7.0);
+        p.setFont(QFont("Georgia", 8, QFont::Bold));
+        p.setPen(pal.accentBrass);
+        p.drawText(pedPill, Qt::AlignCenter, QStringLiteral("Ped. ●"));
+    }
+
+    const float keyTop = bedTop + 7.0f;
+    const float keyH = std::max(40.0f, H - keyTop - 4.0f);
+    const float blackH = keyH * 0.62f;
+
+    QFont lblFont("Microsoft YaHei UI", 7, QFont::DemiBold);
+    p.setFont(lblFont);
+
+    // Pass 1: White ivory keys
+    for (int m = 21; m <= 108; ++m) {
+        if (MusicTheory::isBlackKey(m)) continue;
+        const auto& ka = anims_[m];
+        float kx = whiteX[m];
+        QRectF hitR(kx + 0.5f, keyTop, whiteW - 1.0f, keyH);
+        geoms_.push_back(KeyGeom{ m, false, hitR });
+
+        float shift = ka.press * 2.6f;
+        QRectF kr(kx + 0.5f, keyTop + shift * 0.35f, whiteW - 1.0f, keyH - (1.0f - ka.press) * 2.4f);
+
+        // 3D bottom lip
+        if (ka.press < 0.95f) {
+            QColor lip = pal.keyWhiteLip;
+            lip.setAlphaF(0.75f * (1.0f - ka.press));
+            p.setPen(Qt::NoPen);
+            p.setBrush(lip);
+            p.drawRoundedRect(QRectF(kr.left(), kr.bottom() - 3.5f, kr.width(), keyTop + keyH - (kr.bottom() - 3.5f)), 2.5, 2.5);
+        }
+
+        QColor activeCol = ka.lastPlayback ? pal.notePlayback : (m < 60 ? pal.handLeft : pal.handRight);
+        QColor topC = mixColor((hoveredKey_ == m && ka.glow < 0.05f) ? pal.keyWhiteTop.lighter(104) : pal.keyWhiteTop,
+                               activeCol, ka.glow * 0.85f);
+        QColor botC = mixColor(pal.keyWhiteBottom, activeCol.darker(112), ka.glow * 0.88f);
+
+        QLinearGradient kg(0, kr.top(), 0, kr.bottom());
+        kg.setColorAt(0.0, topC);
+        kg.setColorAt(1.0, botC);
+
+        p.setPen(QPen(pal.keyWhiteBorder, 0.75));
+        p.setBrush(kg);
+        p.drawRoundedRect(kr, 2.5, 2.5);
+
+        if (ka.press > 0.05f) {
+            QLinearGradient sh(0, kr.top(), 0, kr.top() + 10.0f);
+            sh.setColorAt(0.0, QColor(0, 0, 0, static_cast<int>(45 * ka.press)));
+            sh.setColorAt(1.0, QColor(0, 0, 0, 0));
+            p.fillRect(QRectF(kr.left() + 1, kr.top(), kr.width() - 2, 10.0f), sh);
+        }
+
+        if (hintNotes_[m] && ka.glow < 0.25f) {
+            float pulse = animationsEnabled_ ? (0.48f + 0.34f * std::sin(hintPulsePhase_)) : 0.72f;
+            QColor hc = pal.accentBrass;
+            hc.setAlphaF(pulse);
+            p.setPen(QPen(pal.accentBrass, 1.8));
+            p.setBrush(hc);
+            p.drawRoundedRect(kr.adjusted(1.5, 1.5, -1.5, -1.5), 2.5, 2.5);
+        } else if (MusicTheory::isNoteInScale(m, selectedScaleIndex_) && ka.glow < 0.15f) {
+            p.fillRect(QRectF(kr.left() + 2, kr.bottom() - 24, kr.width() - 4, 21), pal.scaleHint);
+        }
+
+        if (m == 60) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(pal.middleC);
+            p.drawEllipse(QPointF(kr.center().x(), kr.bottom() - 23.0f), 3.3f, 3.3f);
+        }
+
+        bool isC = (m % 12 == 0);
+        if (showNoteLabels_ && (isC || whiteW >= 20.0f || ka.glow > 0.15f)) {
+            NoteInfo ni = MusicTheory::getNoteInfo(m, false);
+            QString lbl = isC ? QString::fromStdWString(ni.nameSharp)
+                              : QString::fromStdWString(showSolfege_ ? ni.solfege : MusicTheory::pitchClassName(ni.pitchClass, false));
+            p.setPen(ka.glow > 0.45f ? QColor("#FFFFFF") : (isC ? pal.middleC : pal.keyLabel));
+            p.drawText(QRectF(kr.left(), kr.bottom() - 17, kr.width(), 15), Qt::AlignCenter, lbl);
+        }
+    }
+
+    // Pass 2: Matte ebony black keys
+    for (int m = 21; m <= 108; ++m) {
+        if (!MusicTheory::isBlackKey(m)) continue;
+        const auto& ka = anims_[m];
+        float bx = centerX[m] - blackW * 0.5f;
+        QRectF hitR(bx, keyTop, blackW, blackH);
+        geoms_.push_back(KeyGeom{ m, true, hitR });
+
+        float shift = ka.press * 2.2f;
+        // Drop shadow
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0, 0, 0, static_cast<int>(78 * (1.0f - ka.press * 0.55f))));
+        p.drawRoundedRect(QRectF(bx + 1.5f, keyTop + 2.0f, blackW + 1.5f, blackH + 2.5f), 2.5, 2.5);
+
+        QRectF kr(bx, keyTop + shift * 0.35f, blackW, blackH + shift * 0.25f);
+        QColor activeCol = ka.lastPlayback ? pal.notePlayback : (m < 60 ? pal.handLeft : pal.handRight);
+        QColor topC = mixColor((hoveredKey_ == m && ka.glow < 0.05f) ? pal.keyBlackTop.lighter(130) : pal.keyBlackTop,
+                               activeCol, ka.glow * 0.90f);
+        QColor botC = mixColor(pal.keyBlackBottom, activeCol.darker(120), ka.glow * 0.92f);
+
+        QLinearGradient bg(0, kr.top(), 0, kr.bottom());
+        bg.setColorAt(0.0, topC);
+        bg.setColorAt(1.0, botC);
+        p.setBrush(bg);
+        p.drawRoundedRect(kr, 2.2, 2.2);
+
+        // Front bevel sheen
+        p.fillRect(QRectF(kr.left() + 2, kr.bottom() - 6.5f, kr.width() - 4, 4.5f),
+                   QColor(255, 255, 255, static_cast<int>(30 * (1.0f - ka.press * 0.5f))));
+
+        if (hintNotes_[m] && ka.glow < 0.25f) {
+            float pulse = animationsEnabled_ ? (0.55f + 0.35f * std::sin(hintPulsePhase_)) : 0.80f;
+            QColor hc = pal.accentBrass;
+            hc.setAlphaF(pulse);
+            p.setPen(QPen(pal.accentBrass, 1.6));
+            p.setBrush(hc);
+            p.drawRoundedRect(kr.adjusted(1, 1, -1, -1), 2.2, 2.2);
+        } else if (MusicTheory::isNoteInScale(m, selectedScaleIndex_) && ka.glow < 0.15f) {
+            p.setBrush(QColor("#5CA984"));
+            p.drawEllipse(QPointF(centerX[m], kr.bottom() - 12.0f), 2.8f, 2.8f);
+        }
+    }
+}
+
+} // namespace piano::qtui
