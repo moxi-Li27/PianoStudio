@@ -653,16 +653,25 @@ void PianoMainWindow::applyTheme(UiTheme theme) {
 }
 
 void PianoMainWindow::switchTab(int index) {
+    stopDemoNotes();
+    if (sightReadingPage_ && index != 1) {
+        sightReadingPage_->setActivePage(false);
+    }
+    if (waterfallPage_ && index != 2) {
+        waterfallPage_->setActivePage(false);
+    }
+    if (pianoWidget_) {
+        pianoWidget_->setHintNotes({});
+    }
+
     activeTab_ = index;
     stageStack_->setCurrentIndex(index);
-    if (sightReadingPage_) {
-        sightReadingPage_->setActivePage(index == 1);
+
+    if (sightReadingPage_ && index == 1) {
+        sightReadingPage_->setActivePage(true);
     }
-    if (waterfallPage_) {
-        waterfallPage_->setActivePage(index == 2);
-    }
-    if (index != 1 && index != 2 && pianoWidget_) {
-        pianoWidget_->setHintNotes({});
+    if (waterfallPage_ && index == 2) {
+        waterfallPage_->setActivePage(true);
     }
     for (int i = 0; i < 4; ++i) {
         navBtns_[i]->setProperty("active", i == index);
