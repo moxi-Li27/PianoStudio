@@ -16,7 +16,13 @@ enum class VelocityCurve {
     Heavy = 2    // Requires firmer touch
 };
 
-// Abstract synth interface so future VST3 / Pianoteq 9 plugin backend can plug in cleanly
+enum class BuiltinTimbre {
+    WarmGrand     = 0, // 内置 · 温暖三角钢琴
+    ElectricPiano = 1, // 内置 · 复古电钢琴 (Rhodes)
+    ConcertOrgan  = 2  // 内置 · 音乐厅管风琴
+};
+
+// Abstract synth interface so future open plugin backends can plug in cleanly
 class ISynthEngine {
 public:
     virtual ~ISynthEngine() = default;
@@ -77,6 +83,10 @@ public:
     bool loadSoundFont(const std::wstring& filePath, std::wstring& outError);
     void unloadSoundFont();
     bool hasSoundFont() const;
+    std::wstring loadedSoundFontPath() const;
+
+    void setBuiltinTimbre(BuiltinTimbre timbre) { builtinTimbre_.store(static_cast<int>(timbre), std::memory_order_relaxed); }
+    BuiltinTimbre builtinTimbre() const { return static_cast<BuiltinTimbre>(builtinTimbre_.load(std::memory_order_relaxed)); }
 
     void setSampleRate(int sampleRate) override;
     void noteOn(uint8_t note, uint8_t velocity) override;
@@ -192,6 +202,7 @@ private:
     std::atomic<float> reverbAmount_{0.22f};
     std::atomic<int> transpose_{0};
     std::atomic<int> velocityCurve_{static_cast<int>(VelocityCurve::Normal)};
+    std::atomic<int> builtinTimbre_{static_cast<int>(BuiltinTimbre::WarmGrand)};
     std::atomic<int> activeVoices_{0};
 
     // SPSC/MPSC lock-free-friendly ring buffer (MIDI thread + UI thread -> audio thread)

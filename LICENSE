@@ -38,3 +38,19 @@ Third-Party Open-Source Components & Licenses
    - License: SIL Open Font License 1.1 (OFL-1.1)
    - Author: Steinberg Media Technologies GmbH
    - Repository: https://github.com/steinbergmedia/bravura
+
+4. zlib (used for MusicXML `.mxl` ZIP decompression)
+   - License: zlib License
+   - Website: https://zlib.net/
+
+5. Windows Binary Runtime Dependencies (MSYS2 UCRT64 / MinGW-w64)
+   Pre-built Windows releases bundle unmodified shared runtime DLLs from official
+   MSYS2 UCRT64 packages (https://www.msys2.org/ and https://download.qt.io/):
+   - GCC Runtime (`libstdc++-6.dll`, `libgcc_s_seh-1.dll`): GPLv3 with GCC Runtime Library Exception
+   - MinGW-w64 `libwinpthread-1.dll`: MIT / BSD-style
+   - GLib / GIO / GObject / GModule / libintl / libiconv: LGPLv2.1+
+   - FreeType / HarfBuzz / Graphite2: FreeType License (FTL) / MIT / LGPLv2.1+
+   - libpng / libjpeg-turbo / Zstd / Brotli / bzip2: PNG / BSD / MIT
+   - ICU / PCRE2 / md4c / libffi / double-conversion / libb2: Unicode / BSD / MIT / CC0
+   Complete corresponding source code for LGPL components is available directly from
+   the official Qt and MSYS2 upstream repositories listed above.

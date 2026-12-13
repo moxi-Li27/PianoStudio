@@ -34,6 +34,7 @@ private:
     void populateAudioDevices();
     void populateCaptureDevices();
     void populateMidiDevices();
+    void populateSoundBanks();
     void syncUiFromEngines();
 
     AudioEngine& audio_;
@@ -48,8 +49,8 @@ private:
     ElaComboBox* outputDeviceCombo_ = nullptr;
     ElaComboBox* midiInputCombo_ = nullptr;
     ElaPushButton* asioPanelBtn_ = nullptr;
+    ElaComboBox* soundBankCombo_ = nullptr;
     ElaPushButton* loadSf2Btn_ = nullptr;
-    QLabel* soundNameLbl_ = nullptr;
     QLabel* latencyBadge_ = nullptr;
 
     ElaSlider* volumeSlider_ = nullptr;

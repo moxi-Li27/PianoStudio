@@ -213,10 +213,20 @@ bool PianoSynthEngine::hasSoundFont() const {
     return activeBank_ != nullptr;
 }
 
+std::wstring PianoSynthEngine::loadedSoundFontPath() const {
+    std::lock_guard<std::mutex> lock(bankMutex_);
+    return activeBank_ ? activeBank_->filePath : L"";
+}
+
 std::wstring PianoSynthEngine::activeSoundName() const {
     std::lock_guard<std::mutex> lock(bankMutex_);
     if (activeBank_) return L"SF2: " + activeBank_->name;
-    return L"内置温暖大钢琴 (可加载 .sf2)";
+    switch (static_cast<BuiltinTimbre>(builtinTimbre_.load(std::memory_order_relaxed))) {
+        case BuiltinTimbre::ElectricPiano: return L"内置 · 复古电钢琴 (Rhodes)";
+        case BuiltinTimbre::ConcertOrgan:  return L"内置 · 音乐厅管风琴";
+        case BuiltinTimbre::WarmGrand:
+        default:                           return L"内置 · 温暖三角钢琴";
+    }
 }
 
 void PianoSynthEngine::unloadSoundFont() {
@@ -607,7 +617,7 @@ void PianoSynthEngine::triggerNoteOn(uint8_t rawNote, uint8_t velocity, const Sf
         if (matched > 0) return;
     }
 
-    // Built-in warm acoustic piano synthesizer fallback
+    // Built-in 3-timbre synthesizer (Warm Grand / Vintage Electric Piano / Concert Organ)
     int idx = allocateVoice();
     auto& v = voices_[idx];
     v = Voice{};
@@ -620,63 +630,101 @@ void PianoSynthEngine::triggerNoteOn(uint8_t rawNote, uint8_t velocity, const Sf
     v.age = ++voiceCounter_;
     v.rngState = 0x9E3779B9u ^ static_cast<uint32_t>(note * 2654435761u + voiceCounter_);
 
+    auto timbre = static_cast<BuiltinTimbre>(builtinTimbre_.load(std::memory_order_relaxed));
     double freq = 440.0 * std::pow(2.0, (static_cast<double>(note) - 69.0) / 12.0);
-    // Realistic piano string inharmonicity coefficient B
-    double bCoeff = 0.00012 * std::pow(2.0, (static_cast<double>(note) - 48.0) / 24.0);
-    bCoeff = std::clamp(bCoeff, 0.00004, 0.0035);
-
-    // Brightness scales with velocity & pitch
-    float bright = 0.35f + 0.65f * velGain;
-    // Higher notes decay faster like real piano strings
     float pitchFactor = std::clamp(static_cast<float>(note - 21) / 87.0f, 0.0f, 1.0f);
-    float baseDecaySec = 7.5f * std::pow(0.11f, pitchFactor); // ~7.5s at A0, ~3.0s at C4, ~0.8s at C8
+    float bright = 0.35f + 0.65f * velGain;
 
     v.numPartials = 0;
     float ampSum = 0.0f;
-    static const float kBaseWeights[kMaxPartials] = { 1.00f, 0.52f, 0.28f, 0.16f, 0.10f, 0.06f, 0.035f };
-    for (int p = 0; p < kMaxPartials; ++p) {
-        double n = static_cast<double>(p + 1);
-        double pf = freq * n * std::sqrt(1.0 + bCoeff * n * n);
-        if (pf >= static_cast<double>(sr) * 0.44) break;
 
-        v.partialPhase[p] = 0.0f;
-        v.partialInc[p] = static_cast<float>(kTwoPi * pf / static_cast<double>(sr));
+    if (timbre == BuiltinTimbre::ElectricPiano) {
+        // Vintage Rhodes tine-bell + warm rounded fundamental
+        static const double kRatios[5]  = { 1.0, 2.0, 3.0, 4.0, 7.0 };
+        static const float  kWeights[5] = { 1.00f, 0.24f, 0.14f, 0.05f, 0.16f };
+        float baseDecaySec = 6.2f * std::pow(0.18f, pitchFactor);
+        for (int p = 0; p < 5; ++p) {
+            double pf = freq * kRatios[p];
+            if (pf >= static_cast<double>(sr) * 0.44) break;
+            v.partialPhase[p] = 0.0f;
+            v.partialInc[p] = static_cast<float>(kTwoPi * pf / static_cast<double>(sr));
+            float w = kWeights[p] * (p == 4 ? (0.4f + 0.9f * velGain * velGain) : std::pow(bright, p * 0.45f));
+            v.partialAmp[p] = w;
+            ampSum += w;
+            float pDecay = (p == 4) ? 0.19f : (baseDecaySec / (1.0f + p * 0.75f));
+            v.partialDecay[p] = std::exp(-4.5f / std::max(0.05f, pDecay * static_cast<float>(sr)));
+            v.numPartials++;
+        }
+        double unisonFreq = freq * 1.0012; // lush Rhodes stereo shimmer
+        v.unisonInc = static_cast<float>(kTwoPi * unisonFreq / static_cast<double>(sr));
+        v.unisonPhase = 0.5f;
+        v.hammerEnv = 0.06f * velGain;
+        v.attackRate = 1.0f / std::max(1.0f, 0.0035f * static_cast<float>(sr));
+        v.releaseCoeff = std::exp(-6.5f / (0.34f * static_cast<float>(sr)));
+    } else if (timbre == BuiltinTimbre::ConcertOrgan) {
+        // Classic Baroque drawbar pipe organ (sustains evenly while held, clean pipe release)
+        static const double kRatios[6]  = { 0.5, 1.0, 2.0, 3.0, 4.0, 6.0 };
+        static const float  kWeights[6] = { 0.42f, 1.00f, 0.62f, 0.26f, 0.28f, 0.10f };
+        for (int p = 0; p < 6; ++p) {
+            double pf = freq * kRatios[p];
+            if (pf < 25.0 || pf >= static_cast<double>(sr) * 0.44) continue;
+            int slot = v.numPartials;
+            v.partialPhase[slot] = 0.0f;
+            v.partialInc[slot] = static_cast<float>(kTwoPi * pf / static_cast<double>(sr));
+            v.partialAmp[slot] = kWeights[p];
+            ampSum += kWeights[p];
+            v.partialDecay[slot] = 1.0f; // continuous pipe airflow while key is held!
+            v.numPartials++;
+        }
+        double unisonFreq = freq * 1.0007; // gentle pipe chorus celeste
+        v.unisonInc = static_cast<float>(kTwoPi * unisonFreq / static_cast<double>(sr));
+        v.unisonPhase = 0.2f;
+        v.hammerEnv = 0.0f;
+        v.attackRate = 1.0f / std::max(1.0f, 0.018f * static_cast<float>(sr));
+        v.releaseCoeff = std::exp(-6.5f / (0.16f * static_cast<float>(sr)));
+    } else {
+        // Warm Acoustic Concert Grand
+        double bCoeff = 0.00012 * std::pow(2.0, (static_cast<double>(note) - 48.0) / 24.0);
+        bCoeff = std::clamp(bCoeff, 0.00004, 0.0035);
+        float baseDecaySec = 7.5f * std::pow(0.11f, pitchFactor);
+        static const float kBaseWeights[kMaxPartials] = { 1.00f, 0.52f, 0.28f, 0.16f, 0.10f, 0.06f, 0.035f };
+        for (int p = 0; p < kMaxPartials; ++p) {
+            double n = static_cast<double>(p + 1);
+            double pf = freq * n * std::sqrt(1.0 + bCoeff * n * n);
+            if (pf >= static_cast<double>(sr) * 0.44) break;
 
-        // Upper harmonics respond strongly to velocity and decay faster
-        float w = kBaseWeights[p] * std::pow(bright, static_cast<float>(p) * 0.65f);
-        // Bass notes have rich 2nd/3rd harmonics
-        if (note < 48 && (p == 1 || p == 2)) w *= 1.35f;
-        v.partialAmp[p] = w;
-        ampSum += w;
+            v.partialPhase[p] = 0.0f;
+            v.partialInc[p] = static_cast<float>(kTwoPi * pf / static_cast<double>(sr));
+            float w = kBaseWeights[p] * std::pow(bright, static_cast<float>(p) * 0.65f);
+            if (note < 48 && (p == 1 || p == 2)) w *= 1.35f;
+            v.partialAmp[p] = w;
+            ampSum += w;
 
-        float partialDecaySec = baseDecaySec / (1.0f + static_cast<float>(p) * 0.85f);
-        v.partialDecay[p] = std::exp(-4.5f / std::max(0.06f, partialDecaySec * static_cast<float>(sr)));
-        v.numPartials++;
+            float partialDecaySec = baseDecaySec / (1.0f + static_cast<float>(p) * 0.85f);
+            v.partialDecay[p] = std::exp(-4.5f / std::max(0.06f, partialDecaySec * static_cast<float>(sr)));
+            v.numPartials++;
+        }
+        double unisonFreq = freq * 1.00042;
+        v.unisonInc = static_cast<float>(kTwoPi * unisonFreq / static_cast<double>(sr));
+        v.unisonPhase = 0.35f;
+        v.hammerEnv = 0.18f * velGain * (0.6f + 0.4f * pitchFactor);
+        v.attackRate = 1.0f / std::max(1.0f, (0.0022f - 0.0012f * velGain) * static_cast<float>(sr));
+        v.releaseCoeff = std::exp(-6.5f / (0.28f * static_cast<float>(sr)));
     }
     if (ampSum > 0.0f) {
         for (int p = 0; p < v.numPartials; ++p) v.partialAmp[p] /= ampSum;
     }
-
-    // Slight unison detune (+0.7 cents) for rich dual-string acoustic chorus
-    double unisonFreq = freq * 1.00042;
-    v.unisonInc = static_cast<float>(kTwoPi * unisonFreq / static_cast<double>(sr));
-    v.unisonPhase = 0.35f;
-
-    // Felt hammer strike burst
-    v.hammerEnv = 0.18f * velGain * (0.6f + 0.4f * pitchFactor);
     v.hammerLp = 0.0f;
 
     // Stereo positioning from player's seat: bass left (-0.38) to treble right (+0.38)
     float pan = (pitchFactor - 0.5f) * 0.76f;
     float panAngle = (pan * 0.5f + 0.5f) * (kPi * 0.5f);
-    float gain = velGain * 0.42f;
+    float gain = (timbre == BuiltinTimbre::ConcertOrgan ? (0.24f + 0.14f * velGain) : (velGain * 0.42f));
     v.gainL = gain * std::cos(panAngle);
     v.gainR = gain * std::sin(panAngle);
 
     v.stage = Voice::EnvStage::Attack;
     v.env = 0.0f;
-    v.attackRate = 1.0f / std::max(1.0f, (0.0022f - 0.0012f * velGain) * static_cast<float>(sr));
-    v.releaseCoeff = std::exp(-6.5f / (0.28f * static_cast<float>(sr)));
 }
 
 void PianoSynthEngine::triggerNoteOff(uint8_t rawNote) {

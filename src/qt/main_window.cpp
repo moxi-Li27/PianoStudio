@@ -1603,6 +1603,10 @@ void PianoMainWindow::saveUserSettings() {
     s.setValue("deviceId", QString::fromStdWString(audio_.currentDeviceId()));
     s.setValue("captureDeviceId", QString::fromStdWString(audio_.captureDeviceId()));
     s.setValue("soundSource", static_cast<int>(audio_.soundSourceMode()));
+    s.setValue("builtinTimbre", static_cast<int>(synth_.builtinTimbre()));
+    s.setValue("soundBankPath", synth_.hasSoundFont()
+                   ? QString::fromStdWString(synth_.loadedSoundFontPath())
+                   : QStringLiteral("builtin"));
     s.setValue("masterVolume", static_cast<double>(synth_.masterVolume()));
     s.setValue("reverb", static_cast<double>(synth_.reverbAmount()));
     s.setValue("velocityCurve", static_cast<int>(synth_.velocityCurve()));
@@ -1706,6 +1710,14 @@ void PianoMainWindow::loadUserSettings() {
     synth_.setReverbAmount(static_cast<float>(s.value("reverb", 0.25).toDouble()));
     synth_.setVelocityCurve(static_cast<VelocityCurve>(std::clamp(s.value("velocityCurve", 1).toInt(), 0, 2)));
     synth_.setTranspose(std::clamp(s.value("transpose", 0).toInt(), -12, 12));
+    synth_.setBuiltinTimbre(static_cast<BuiltinTimbre>(std::clamp(s.value("builtinTimbre", 0).toInt(), 0, 2)));
+    QString savedBank = s.value("soundBankPath", "").toString();
+    if (savedBank == QStringLiteral("builtin")) {
+        synth_.unloadSoundFont();
+    } else if (!savedBank.isEmpty() && QFileInfo::exists(savedBank)) {
+        std::wstring sfErr;
+        synth_.loadSoundFont(savedBank.toStdWString(), sfErr);
+    }
 
     int savedDrv = std::clamp(s.value("driverMode", 0).toInt(), 0, 2);
     QString savedDev = s.value("deviceId", "").toString();

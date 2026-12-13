@@ -5,10 +5,14 @@
 #include "ElaSlider.h"
 
 #include <QAbstractItemView>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QSet>
 #include <QVBoxLayout>
 #include <cmath>
 
@@ -91,13 +95,15 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     form1->addRow(QStringLiteral("MIDI 键盘"), midiRow);
 
     auto* sfRow = new QHBoxLayout();
-    soundNameLbl_ = new QLabel(card1);
-    soundNameLbl_->setProperty("muted", true);
-    loadSf2Btn_ = new ElaPushButton(QStringLiteral("加载 .sf2 音色库"), card1);
-    loadSf2Btn_->setFixedWidth(132);
-    sfRow->addWidget(soundNameLbl_, 1);
+    soundBankCombo_ = new ElaComboBox(card1);
+    soundBankCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    soundBankCombo_->setMinimumWidth(320);
+    if (soundBankCombo_->view()) soundBankCombo_->view()->setMinimumWidth(400);
+    loadSf2Btn_ = new ElaPushButton(QStringLiteral("导入 .sf2"), card1);
+    loadSf2Btn_->setFixedWidth(92);
+    sfRow->addWidget(soundBankCombo_, 1);
     sfRow->addWidget(loadSf2Btn_);
-    form1->addRow(QStringLiteral("电脑音色库"), sfRow);
+    form1->addRow(QStringLiteral("电脑音色选择"), sfRow);
 
     root->addWidget(card1);
 
@@ -259,8 +265,30 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
         audio_.requestAsioControlPanel();
     });
 
+    connect(soundBankCombo_, &QComboBox::currentIndexChanged, this, [this](int idx) {
+        if (syncing_ || idx < 0) return;
+        QString data = soundBankCombo_->itemData(idx).toString();
+        if (data.startsWith("builtin:")) {
+            int t = std::clamp(data.mid(8).toInt(), 0, 2);
+            synth_.unloadSoundFont();
+            synth_.setBuiltinTimbre(static_cast<BuiltinTimbre>(t));
+            emit settingsChanged(QStringLiteral("已切换电脑音色: ") +
+                                 QString::fromStdWString(synth_.activeSoundName()));
+        } else if (!data.isEmpty()) {
+            std::wstring err;
+            if (synth_.loadSoundFont(data.toStdWString(), err)) {
+                emit settingsChanged(QStringLiteral("已加载音色库: ") +
+                                     QString::fromStdWString(synth_.activeSoundName()));
+            } else {
+                emit settingsChanged(QStringLiteral("加载音色库失败: ") + QString::fromStdWString(err));
+            }
+        }
+        syncUiFromEngines();
+    });
+
     connect(loadSf2Btn_, &QPushButton::clicked, this, [this]() {
         emit soundFontRequested();
+        populateSoundBanks();
         syncUiFromEngines();
     });
 
@@ -289,7 +317,47 @@ void AudioSettingsDialog::refreshDevices() {
     populateAudioDevices();
     populateCaptureDevices();
     populateMidiDevices();
+    populateSoundBanks();
     syncUiFromEngines();
+}
+
+void AudioSettingsDialog::populateSoundBanks() {
+    syncing_ = true;
+    soundBankCombo_->clear();
+
+    QSet<QString> seen;
+    auto addSf2Path = [&](const QString& absPath) {
+        QFileInfo fi(absPath);
+        if (!fi.exists() || !fi.isFile()) return;
+        QString canon = fi.canonicalFilePath().toLower();
+        if (seen.contains(canon)) return;
+        seen.insert(canon);
+        soundBankCombo_->addItem(QStringLiteral("SF2 采样 · ") + fi.completeBaseName(), fi.absoluteFilePath());
+    };
+
+    QString curSf2 = QString::fromStdWString(synth_.loadedSoundFontPath());
+    if (!curSf2.isEmpty()) addSf2Path(curSf2);
+
+    QString baseDir = QCoreApplication::applicationDirPath();
+    QStringList dirs = { baseDir + "/soundfonts", QDir(baseDir + "/..").absoluteFilePath("soundfonts") };
+    for (const QString& dPath : dirs) {
+        QDir dir(dPath);
+        if (!dir.exists()) continue;
+        for (const QFileInfo& fi : dir.entryInfoList(QStringList{"*.sf2"}, QDir::Files, QDir::Name)) {
+            if (fi.size() > 100000) addSf2Path(fi.absoluteFilePath());
+        }
+    }
+
+    soundBankCombo_->addItem(QStringLiteral("内置 · 温暖三角钢琴 (Warm Grand)"), QStringLiteral("builtin:0"));
+    soundBankCombo_->addItem(QStringLiteral("内置 · 复古电钢琴 (Vintage Rhodes)"), QStringLiteral("builtin:1"));
+    soundBankCombo_->addItem(QStringLiteral("内置 · 音乐厅管风琴 (Concert Organ)"), QStringLiteral("builtin:2"));
+
+    QString targetData = synth_.hasSoundFont()
+        ? QFileInfo(curSf2).absoluteFilePath()
+        : QString("builtin:%1").arg(static_cast<int>(synth_.builtinTimbre()));
+    int sel = soundBankCombo_->findData(targetData);
+    if (sel >= 0) soundBankCombo_->setCurrentIndex(sel);
+    syncing_ = false;
 }
 
 void AudioSettingsDialog::populateCaptureDevices() {
@@ -359,7 +427,13 @@ void AudioSettingsDialog::syncUiFromEngines() {
     driverCombo_->setCurrentIndex(static_cast<int>(audio_.currentMode()));
     asioPanelBtn_->setVisible(audio_.currentMode() == AudioDriverMode::Asio);
 
-    soundNameLbl_->setText(QString::fromStdWString(synth_.activeSoundName()));
+    QString curSf2 = QString::fromStdWString(synth_.loadedSoundFontPath());
+    QString targetData = synth_.hasSoundFont()
+        ? QFileInfo(curSf2).absoluteFilePath()
+        : QString("builtin:%1").arg(static_cast<int>(synth_.builtinTimbre()));
+    int sfIdx = soundBankCombo_->findData(targetData);
+    if (sfIdx >= 0) soundBankCombo_->setCurrentIndex(sfIdx);
+
     if (audio_.isRunning()) {
         latencyBadge_->setText(QString("%1 · %2 ms · %3 Hz")
                                    .arg(QString::fromStdWString(audio_.statusText()))
@@ -383,6 +457,8 @@ void AudioSettingsDialog::syncUiFromEngines() {
 
     bool isPcSynth = (srcIdx == 1);
     captureDeviceCombo_->setEnabled(srcIdx == 0);
+    soundBankCombo_->setEnabled(isPcSynth);
+    loadSf2Btn_->setEnabled(isPcSynth);
     reverbSlider_->setEnabled(isPcSynth);
     velCurveCombo_->setEnabled(isPcSynth);
     transposeCombo_->setEnabled(isPcSynth);
