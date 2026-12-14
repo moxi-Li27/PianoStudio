@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "plugins/clap/clap_scanner.h"
 #include "toggle_switch.h"
 
 #include <QCoreApplication>
@@ -85,6 +86,17 @@ void PianoMainWindow::saveUserSettings() {
     s.setValue("velocityP2x", static_cast<double>(vp.p2x));
     s.setValue("velocityP2y", static_cast<double>(vp.p2y));
     s.setValue("transpose", synth_.transpose());
+    s.endGroup();
+
+    s.beginGroup("Plugins");
+    s.setValue("customClapDirs", customClapDirs_);
+    if (IInstrumentPlugin* p = synthRouter_.activePlugin(); p && synthRouter_.hasActivePlugin()) {
+        s.setValue("activeClapPath", QString::fromStdWString(p->descriptor().binaryPath));
+        s.setValue("activeClapId", QString::fromStdString(p->descriptor().id));
+    } else {
+        s.setValue("activeClapPath", QString());
+        s.setValue("activeClapId", QString());
+    }
     s.endGroup();
 
     QString todayIso = practiceDate_.isEmpty() ? QDate::currentDate().toString(Qt::ISODate) : practiceDate_;
@@ -225,6 +237,21 @@ void PianoMainWindow::loadUserSettings() {
     int savedSrc = std::clamp(s.value("soundSource", 0).toInt(), 0, 2);
     audio_.setSoundSourceMode(static_cast<SoundSourceMode>(savedSrc));
     s.endGroup();
+
+    s.beginGroup("Plugins");
+    customClapDirs_ = s.value("customClapDirs").toStringList();
+    QString savedClapPath = s.value("activeClapPath", "").toString();
+    QString savedClapId = s.value("activeClapId", "").toString();
+    s.endGroup();
+    if (!savedClapPath.isEmpty() && QFileInfo::exists(savedClapPath)) {
+        auto found = ClapScanner::scanFile(savedClapPath.toStdWString());
+        for (const auto& d : found) {
+            if (savedClapId.isEmpty() || QString::fromStdString(d.id) == savedClapId) {
+                loadClapPlugin(d, true);
+                break;
+            }
+        }
+    }
 
     s.beginGroup("Practice");
     QString todayStr = QDate::currentDate().toString(Qt::ISODate);

@@ -3,6 +3,10 @@
 #include "clips_notes_drawer.h"
 #include "hardware_settings_dialog.h"
 #include "overlay_drawer.h"
+#include "plugin_editor_window.h"
+#include "plugin_manager_dialog.h"
+#include "plugins/clap/clap_plugin_instance.h"
+#include "plugins/clap/clap_scanner.h"
 #include "practice_settings_popover.h"
 #include "practice_stats_dialog.h"
 #include "recordings_dialog.h"
@@ -270,17 +274,23 @@ void PianoMainWindow::playSavedRecordingFile(const QString& midiPath) {
 void PianoMainWindow::openAudioSettings() {
     AudioSettingsDialog dlg(audio_, synth_, midi_, theme_, waterfallGpuEnabled_, this);
     connect(&dlg, &AudioSettingsDialog::soundFontRequested, this, &PianoMainWindow::openSoundFontDialog);
+    connect(&dlg, &AudioSettingsDialog::pluginManagerRequested, this, &PianoMainWindow::openPluginManager);
     connect(&dlg, &AudioSettingsDialog::waterfallGpuToggled, this, [this](bool enabled) {
         waterfallGpuEnabled_ = enabled;
         if (waterfallPage_) waterfallPage_->setGpuAccelerationEnabled(enabled);
         saveUserSettings();
     });
     connect(&dlg, &AudioSettingsDialog::settingsChanged, this, [this](const QString& msg) {
+        // Sync master volume & transpose to any active CLAP plugin as well
+        synthRouter_.setMasterVolume(synth_.masterVolume());
+        synthRouter_.setTranspose(synth_.transpose());
         showNotice(msg);
         updateTopStatusButtons();
         saveUserSettings();
     });
     dlg.exec();
+    synthRouter_.setMasterVolume(synth_.masterVolume());
+    synthRouter_.setTranspose(synth_.transpose());
     updateTopStatusButtons();
     saveUserSettings();
 }
@@ -493,6 +503,9 @@ void PianoMainWindow::showSettingsGearMenu(const QPoint& globalPos) {
     QAction* hwAct = menu.addAction(QStringLiteral("🎹 硬件与手感（力度曲线 / 三踏板 / 琴键数）…"));
     connect(hwAct, &QAction::triggered, this, &PianoMainWindow::openHardwareSettings);
 
+    QAction* pluginAct = menu.addAction(QStringLiteral("🔌 专业音源插件（CLAP 外接钢琴音源）…"));
+    connect(pluginAct, &QAction::triggered, this, &PianoMainWindow::openPluginManager);
+
     QAction* advAudioAct = menu.addAction(QStringLiteral("⚙️ 高级音频设置…"));
     connect(advAudioAct, &QAction::triggered, this, &PianoMainWindow::openAudioSettings);
 
@@ -521,6 +534,108 @@ void PianoMainWindow::openClipsNotesDrawer() {
     waterfallPage_->syncClipsNotesDrawer(clipsNotesDrawer_);
     overlayDrawer_->openWithContent(QStringLiteral("片段书签 · 小节笔记 · 薄弱小节热力图"),
                                     clipsNotesDrawer_, OverlayDrawer::Side::Right, 440);
+}
+
+QString PianoMainWindow::pluginStateFilePath() const {
+    return QFileInfo(settingsIniPath()).absolutePath() + "/plugin_state.bin";
+}
+
+void PianoMainWindow::saveActivePluginStateFile() const {
+    IInstrumentPlugin* p = synthRouter_.activePlugin();
+    if (!p || !synthRouter_.hasActivePlugin()) return;
+    std::vector<uint8_t> bytes;
+    if (!p->saveState(bytes) || bytes.empty()) return;
+    QFile f(pluginStateFilePath());
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size()));
+    }
+}
+
+bool PianoMainWindow::loadClapPlugin(const PluginDescriptor& desc, bool restoreSavedState) {
+    if (pluginEditorWin_) pluginEditorWin_->closeEditor();
+
+    std::wstring err;
+    auto inst = ClapPluginInstance::create(desc, err);
+    if (!inst) {
+        showNotice(QStringLiteral("加载 CLAP 插件失败（已安全保持内置音源）：") + QString::fromStdWString(err), true);
+        return false;
+    }
+
+    int sr = std::max(44100, audio_.sampleRate());
+    if (!inst->activate(sr, 32, 2048)) {
+        showNotice(QStringLiteral("激活 CLAP 插件失败（已安全保持内置音源）：") + QString::fromStdWString(inst->lastError()), true);
+        return false;
+    }
+
+    if (restoreSavedState) {
+        QFile f(pluginStateFilePath());
+        if (f.open(QIODevice::ReadOnly)) {
+            QByteArray raw = f.readAll();
+            if (!raw.isEmpty()) {
+                std::vector<uint8_t> bytes(raw.begin(), raw.end());
+                inst->loadState(bytes);
+            }
+        }
+    }
+
+    if (!synthRouter_.setPlugin(std::move(inst))) {
+        showNotice(QStringLiteral("挂载 CLAP 插件失败，已自动降级回本地钢琴音源"), true);
+        return false;
+    }
+
+    audio_.setSoundSourceMode(SoundSourceMode::PcSynth);
+    if (!audio_.isRunning()) audio_.start(AudioDriverMode::WasapiShared, L"");
+
+    double latMs = synthRouter_.activePluginLatencyMs();
+    showNotice(latMs > 0.1
+        ? QStringLiteral("已启用 CLAP 音源：%1（延迟 %2 ms 已自动补偿）").arg(QString::fromStdWString(desc.name)).arg(latMs, 0, 'f', 1)
+        : QStringLiteral("已启用 CLAP 音源：%1").arg(QString::fromStdWString(desc.name)));
+    saveUserSettings();
+    updateTopStatusButtons();
+    return true;
+}
+
+void PianoMainWindow::unloadClapPlugin(bool announce) {
+    saveActivePluginStateFile();
+    if (pluginEditorWin_) pluginEditorWin_->closeEditor();
+    synthRouter_.clearPlugin();
+    if (announce) {
+        showNotice(QStringLiteral("已停用外接插件，切回本地钢琴音源：") + QString::fromStdWString(synth_.activeSoundName()));
+    }
+    saveUserSettings();
+    updateTopStatusButtons();
+}
+
+void PianoMainWindow::openPluginEditor() {
+    IInstrumentPlugin* p = synthRouter_.activePlugin();
+    if (!p || !synthRouter_.hasActivePlugin()) {
+        showNotice(QStringLiteral("请先启用一个 CLAP 乐器插件"), true);
+        return;
+    }
+    if (!pluginEditorWin_) {
+        pluginEditorWin_ = new PluginEditorWindow(theme_, this);
+    }
+    if (!pluginEditorWin_->openForPlugin(p)) {
+        showNotice(QStringLiteral("该插件未提供原生图形界面，可使用下方参数滑块调节"), true);
+    }
+}
+
+void PianoMainWindow::openPluginManager() {
+    PluginManagerDialog dlg(synthRouter_, customClapDirs_, theme_, this);
+    connect(&dlg, &PluginManagerDialog::customSearchDirsChanged, this, [this](const QStringList& dirs) {
+        customClapDirs_ = dirs;
+        saveUserSettings();
+    });
+    connect(&dlg, &PluginManagerDialog::pluginLoadRequested, this, [this](const PluginDescriptor& desc) {
+        loadClapPlugin(desc, false);
+    });
+    connect(&dlg, &PluginManagerDialog::pluginUnloadRequested, this, [this]() {
+        unloadClapPlugin(true);
+    });
+    connect(&dlg, &PluginManagerDialog::openPluginEditorRequested, this, &PianoMainWindow::openPluginEditor);
+    dlg.exec();
+    saveActivePluginStateFile();
+    saveUserSettings();
 }
 
 void PianoMainWindow::openConnectPianoWizard(bool isFirstLaunch) {

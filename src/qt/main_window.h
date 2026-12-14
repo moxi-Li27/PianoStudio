@@ -4,6 +4,8 @@
 #include "grand_staff_widget.h"
 #include "midi_input.h"
 #include "piano_keyboard_widget.h"
+#include "plugins/instrument_plugin.h"
+#include "plugins/synth_router.h"
 #include "recorder.h"
 #include "sight_reading_page.h"
 #include "song_library.h"
@@ -31,6 +33,7 @@ namespace piano::qtui {
 class ClipsNotesDrawer;
 class HardwareSettingsDialog;
 class OverlayDrawer;
+class PluginEditorWindow;
 class PracticeSettingsPopover;
 class SongLibraryDrawer;
 class ToastBanner;
@@ -90,6 +93,12 @@ private:
     void playSavedRecordingFile(const QString& midiPath);
     void openAudioSettings();
     void openHardwareSettings();
+    void openPluginManager();
+    bool loadClapPlugin(const PluginDescriptor& desc, bool restoreSavedState = false);
+    void unloadClapPlugin(bool announce = true);
+    void openPluginEditor();
+    void saveActivePluginStateFile() const;
+    QString pluginStateFilePath() const;
     void applyKeyboardRange(int keyCount, int octaveOffset, bool announce = false);
     void openSoundFontDialog();
     void autoLoadSoundFont();
@@ -114,10 +123,13 @@ private:
     void repositionFreePlayChordPill();
 
     PianoSynthEngine synth_;
+    SynthRouter synthRouter_;
     AudioEngine audio_;
     MidiInputManager midi_;
     MidiRecorder recorder_;
     SongLibrary songLibrary_;
+    QStringList customClapDirs_;
+    PluginEditorWindow* pluginEditorWin_ = nullptr;
 
     UiTheme theme_ = UiTheme::ObsidianDark;
     int activeTab_ = 0; // 0 = 自由弹, 1 = 练曲, 2 = 识谱练耳

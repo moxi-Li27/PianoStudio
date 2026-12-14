@@ -101,9 +101,12 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     soundBankCombo_->setMinimumWidth(320);
     if (soundBankCombo_->view()) soundBankCombo_->view()->setMinimumWidth(400);
     loadSf2Btn_ = new QPushButton(QStringLiteral("导入 .sf2"), card1);
-    loadSf2Btn_->setFixedWidth(92);
+    loadSf2Btn_->setFixedWidth(84);
+    pluginMgrBtn_ = new QPushButton(QStringLiteral("CLAP 插件…"), card1);
+    pluginMgrBtn_->setFixedWidth(96);
     sfRow->addWidget(soundBankCombo_, 1);
     sfRow->addWidget(loadSf2Btn_);
+    sfRow->addWidget(pluginMgrBtn_);
     form1->addRow(QStringLiteral("电脑音色选择"), sfRow);
 
     root->addWidget(card1);
@@ -308,6 +311,11 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     connect(loadSf2Btn_, &QPushButton::clicked, this, [this]() {
         emit soundFontRequested();
         populateSoundBanks();
+        syncUiFromEngines();
+    });
+
+    connect(pluginMgrBtn_, &QPushButton::clicked, this, [this]() {
+        emit pluginManagerRequested();
         syncUiFromEngines();
     });
 

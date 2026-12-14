@@ -775,11 +775,18 @@ void WaterfallPage::onKeyStatesUpdated(const std::array<KeyVisualState, 128>& ke
     const int acc = engine_.finalAccuracyPct();
     const int stars = engine_.finalStarsEarned();
 
+    // Compensate visual playhead gently for reported external CLAP lookahead latency during active playback
+    // without touching PracticeEngine's zero-latency local MIDI evaluation!
+    const double visualLatencyBeat = (engine_.isPlaying() && pluginLatencyMs_ > 0.5)
+        ? ((pluginLatencyMs_ / 1000.0) * (std::max(20, engine_.effectiveBpm()) / 60.0))
+        : 0.0;
+    const double visualBeat = engine_.currentBeat() - visualLatencyBeat;
+
     if (waterfallStack_->isVisible()) {
         WaterfallSceneSnapshot snap{};
         snap.song = &engine_.song();
         snap.states = engine_.noteStates();
-        snap.currentBeat = engine_.currentBeat();
+        snap.currentBeat = visualBeat;
         snap.handMode = engine_.handMode();
         snap.transposeSemitones = engine_.transposeSemitones();
         snap.loopA = engine_.loopA();
@@ -816,7 +823,7 @@ void WaterfallPage::onKeyStatesUpdated(const std::array<KeyVisualState, 128>& ke
 
         if (sheetWidget_->isVisible()) {
             sheetWidget_->setSceneData(&dispSong, sStates, engine_.measureMistakes(), wrongLiveNotes_,
-                                       engine_.currentBeat(), engine_.loopA(), engine_.loopB(),
+                                       visualBeat, engine_.loopA(), engine_.loopB(),
                                        engine_.isPlaying(), tickRes.isWaitingNow,
                                        engine_.countInBeatsRemaining(), timingText_, timingState_, repeatBadge,
                                        engine_.isFinished(), engine_.handMode() == PracticeHandMode::DemoAuto,
@@ -824,7 +831,7 @@ void WaterfallPage::onKeyStatesUpdated(const std::array<KeyVisualState, 128>& ke
         }
         if (rollingWidget_ && rollingWidget_->isVisible()) {
             rollingWidget_->setSceneData(&dispSong, sStates, wrongLiveNotes_,
-                                         engine_.currentBeat(), engine_.loopA(), engine_.loopB(),
+                                         visualBeat, engine_.loopA(), engine_.loopB(),
                                          tickRes.isWaitingNow, engine_.countInBeatsRemaining(),
                                          timingText_, timingState_);
         }

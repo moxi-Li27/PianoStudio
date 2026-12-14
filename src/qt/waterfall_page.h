@@ -48,6 +48,7 @@ public:
     void loadCustomSong(const SongData& song, bool preferSheetView = false);
     bool importExternalScoreFile(const QString& filePath);
     void setPracticeSummaryText(const QString& summary);
+    void setPluginLatencyMs(double latencyMs) { pluginLatencyMs_ = std::max(0.0, latencyMs); }
     void onKeyStatesUpdated(const std::array<KeyVisualState, 128>& keys, float dt, bool sustainPedal = false);
     void pauseAndRelease();
 
@@ -158,6 +159,7 @@ private:
     float pedalTurnCooldown_ = 0.0f;
     QString practiceSummaryText_;
     bool showBarLabels_ = true;
+    double pluginLatencyMs_ = 0.0;
 
     QString timingText_;
     int timingState_ = 0;

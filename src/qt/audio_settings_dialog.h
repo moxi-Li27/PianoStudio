@@ -31,6 +31,7 @@ public:
 
 signals:
     void soundFontRequested();
+    void pluginManagerRequested();
     void settingsChanged(const QString& message);
     void waterfallGpuToggled(bool enabled);
 
@@ -55,6 +56,7 @@ private:
     QPushButton* asioPanelBtn_ = nullptr;
     QComboBox* soundBankCombo_ = nullptr;
     QPushButton* loadSf2Btn_ = nullptr;
+    QPushButton* pluginMgrBtn_ = nullptr;
     QLabel* latencyBadge_ = nullptr;
 
     QSlider* volumeSlider_ = nullptr;

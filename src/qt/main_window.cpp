@@ -2,6 +2,7 @@
 #include "clips_notes_drawer.h"
 #include "hardware_settings_dialog.h"
 #include "overlay_drawer.h"
+#include "plugin_editor_window.h"
 #include "practice_settings_popover.h"
 #include "song_library_drawer.h"
 #include "toast_banner.h"
@@ -44,7 +45,7 @@ QString formatMMSS(double sec) {
 // PianoMainWindow (Phase 2A Minimalist Skeleton + Overlay Drawers + Wizard)
 // ============================================================================
 PianoMainWindow::PianoMainWindow(QWidget* parent)
-    : QMainWindow(parent), audio_(&synth_) {
+    : QMainWindow(parent), synthRouter_(synth_), audio_(&synthRouter_) {
     setWindowTitle(QStringLiteral("PianoStudio — 专业低延迟钢琴工作台"));
     resize(1280, 780);
     setMinimumSize(1024, 600);
@@ -73,18 +74,23 @@ PianoMainWindow::PianoMainWindow(QWidget* parent)
 }
 
 PianoMainWindow::~PianoMainWindow() {
+    if (pluginEditorWin_) pluginEditorWin_->closeEditor();
     audio_.stop();
+    synthRouter_.clearPlugin();
     midi_.closeDevice();
     midi_.closeOutput();
 }
 
 void PianoMainWindow::closeEvent(QCloseEvent* event) {
+    saveActivePluginStateFile();
     saveUserSettings();
     releaseAllPcKeys();
     if (waterfallPage_) waterfallPage_->pauseAndRelease();
     stopDemoNotes();
     if (uiTimer_) uiTimer_->stop();
+    if (pluginEditorWin_) pluginEditorWin_->closeEditor();
     audio_.stop();
+    synthRouter_.clearPlugin();
     midi_.closeDevice();
     midi_.closeOutput();
     QMainWindow::closeEvent(event);
@@ -94,9 +100,9 @@ void PianoMainWindow::setupEngines() {
     midi_.setRealtimeCallback([this](const MidiMessage& msg) {
         if (audio_.soundSourceMode() == SoundSourceMode::PcSynth) {
             uint8_t type = msg.status & 0xF0;
-            if (type == 0x90 && msg.data2 > 0) synth_.noteOn(msg.data1, msg.data2);
-            else if (type == 0x80 || (type == 0x90 && msg.data2 == 0)) synth_.noteOff(msg.data1);
-            else if (type == 0xB0) synth_.controlChange(msg.data1, msg.data2);
+            if (type == 0x90 && msg.data2 > 0) synthRouter_.noteOn(msg.data1, msg.data2);
+            else if (type == 0x80 || (type == 0x90 && msg.data2 == 0)) synthRouter_.noteOff(msg.data1);
+            else if (type == 0xB0) synthRouter_.controlChange(msg.data1, msg.data2);
         }
         recorder_.onIncomingMidi(msg);
     });
@@ -1160,6 +1166,10 @@ void PianoMainWindow::onUiTick() {
         chordNotesLbl_->setText(QStringLiteral(" "));
     }
 
+    synthRouter_.processMainThreadCallbacks();
+    if (waterfallPage_) {
+        waterfallPage_->setPluginLatencyMs(synthRouter_.activePluginLatencyMs());
+    }
     synth_.reclaimRetiredBanks();
 
     if (now - lastHotplugCheckSec_ >= 1.0) {
