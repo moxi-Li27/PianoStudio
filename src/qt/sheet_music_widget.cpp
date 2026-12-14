@@ -33,21 +33,9 @@ void SheetMusicWidget::setDisplayMode(SheetDisplayMode mode) {
 void SheetMusicWidget::setTheme(UiTheme theme) { theme_ = theme; update(); }
 void SheetMusicWidget::setShowLabels(bool show) { showLabels_ = show; update(); }
 void SheetMusicWidget::setShowSolfege(bool solfege) { showSolfege_ = solfege; update(); }
-void SheetMusicWidget::setZoomScale(float scale) {
-    zoomScale_ = std::clamp(scale, 0.80f, 1.45f);
-    update();
-}
-
-void SheetMusicWidget::setTwoPageSpread(bool enabled) {
-    twoPageSpread_ = enabled;
-    scrollY_ = 0.0f;
-    update();
-}
-
-void SheetMusicWidget::resetScroll() {
-    scrollY_ = 0.0f;
-    update();
-}
+void SheetMusicWidget::setZoomScale(float scale) { zoomScale_ = std::clamp(scale, 0.80f, 1.45f); update(); }
+void SheetMusicWidget::setTwoPageSpread(bool enabled) { twoPageSpread_ = enabled; scrollY_ = 0.0f; update(); }
+void SheetMusicWidget::resetScroll() { scrollY_ = 0.0f; update(); }
 
 void SheetMusicWidget::scrollByPages(int deltaPages) {
     if (mode_ != SheetDisplayMode::FullScore) return;
@@ -373,6 +361,7 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
 
             QRectF mRect(bx0, topLineY - 22.0f, barW, (botLineY - topLineY) + 42.0f);
             measureBoxes_.push_back({ mIdx, mStart, mRect });
+            SheetOverlayLayer::paintMeasureBackdrop(p, *song_, overlayCfg_, pal, mIdx, bx0, bx1, topLineY, botLineY);
 
             // Hover Highlight (click any measure to jump!)
             if (hoveredMeasureIdx_ == mIdx && !finished_) {
@@ -933,6 +922,7 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
             }
 
             // Playhead cursor inside active measure
+            SheetOverlayLayer::paintMeasureForeground(p, *song_, overlayCfg_, pal, mIdx, mStart, mEnd, barBeats, bx0, notePadL, usableW, stepH, topLineY, trebleE4Y, midY, bassA3Y, botLineY);
             if (currentBeat_ >= mStart - 1e-4 && currentBeat_ < mEnd + (isLastBar ? 0.5 : 0.0)) {
                 double frac = std::clamp((currentBeat_ - mStart) / barBeats, 0.0, 1.0);
                 float px = bx0 + notePadL + static_cast<float>(frac) * usableW;

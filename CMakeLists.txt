@@ -115,6 +115,12 @@ if(PIANOSTUDIO_BUILD_APP)
         src/qt/theory_guide_page.cpp
         src/qt/sheet_layout_engine.h
         src/qt/sheet_layout_engine.cpp
+        src/qt/sheet_overlay_layer.h
+        src/qt/sheet_overlay_layer.cpp
+        src/qt/rolling_score_widget.h
+        src/qt/rolling_score_widget.cpp
+        src/qt/clips_notes_drawer.h
+        src/qt/clips_notes_drawer.cpp
         src/qt/sheet_music_widget.h
         src/qt/sheet_music_widget.cpp
         src/qt/sheet_engraving.cpp

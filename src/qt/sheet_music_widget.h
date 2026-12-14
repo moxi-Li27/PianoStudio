@@ -1,5 +1,6 @@
 #pragma once
 
+#include "sheet_overlay_layer.h"
 #include "song_library.h"
 #include "theme_tokens.h"
 
@@ -33,6 +34,7 @@ public:
     float zoomScale() const { return zoomScale_; }
     void setTwoPageSpread(bool enabled);
     bool twoPageSpread() const { return twoPageSpread_; }
+    void setOverlayConfig(const SheetOverlayConfig& cfg) { overlayCfg_ = cfg; update(); }
 
     void setSceneData(const SongData* song,
                       const std::vector<SheetNoteRenderState>& noteStates,
@@ -95,6 +97,7 @@ private:
     UiTheme theme_ = UiTheme::ObsidianDark;
     bool showLabels_ = true;
     bool showSolfege_ = false;
+    SheetOverlayConfig overlayCfg_{};
 
     const SongData* song_ = nullptr;
     std::vector<SheetNoteRenderState> states_;
