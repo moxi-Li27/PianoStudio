@@ -44,12 +44,12 @@ void SheetOverlayLayer::paintMeasureBackdrop(QPainter& p,
             barC.setAlphaF(0.85f);
             p.fillRect(QRectF(bx0 + 1.0f, topLineY - 9.0f, std::max(4.0f, barW - 2.0f), 2.5f), barC);
 
-            // Compact timing tendency micro-tag if significant rushing/dragging
-            if (std::fabs(cell.meanSignedTimingMs) >= 55.0 && barW >= 110.0f) {
-                QString drift = (cell.meanSignedTimingMs < 0.0) ? QStringLiteral("←抢拍") : QStringLiteral("拖拍→");
+            // Compact timing tendency micro-tag cleanly below bass staff left edge (zero collision with top beat/note labels)
+            if (std::fabs(cell.meanSignedTimingMs) >= 55.0 && barW >= 100.0f) {
+                QString drift = (cell.meanSignedTimingMs < 0.0) ? QStringLiteral("← 抢拍") : QStringLiteral("拖拍 →");
                 p.setFont(QFont("Microsoft YaHei UI", 7, QFont::DemiBold));
                 p.setPen(barC);
-                p.drawText(QRectF(bx0 + 26.0f, topLineY - 21.0f, 44.0f, 14.0f),
+                p.drawText(QRectF(bx0 + 4.0f, botLineY + 6.0f, 48.0f, 14.0f),
                            Qt::AlignLeft | Qt::AlignVCenter, drift);
             }
         }
@@ -144,9 +144,9 @@ void SheetOverlayLayer::paintMeasureForeground(QPainter& p,
     (void)measureIdx;
     const float xStart = bx0 + notePadL;
 
-    // 1. Beat counting ruler (1 & 2 & ...) cleanly above treble staff
+    // 1. Beat counting ruler (1 & 2 & ...) cleanly above measure top bar
     if (cfg.showBeatCounts && barBeats > 0.0) {
-        paintBeatCountRuler(p, song, pal, xStart, usableW, topLineY - 14.0f);
+        paintBeatCountRuler(p, song, pal, xStart, usableW, topLineY - 24.0f);
     }
 
     // 2. Note names (C–B / Solfege) cleanly above notes (deduplicated per beat+hand so chords stay legible!)
@@ -167,10 +167,10 @@ void SheetOverlayLayer::paintMeasureForeground(QPainter& p,
                 ? QString::fromStdWString(ni.solfege)
                 : QString::fromStdWString(MusicTheory::pitchClassName(ni.pitchClass, preferFlats));
             float ly = (hand == 0)
-                ? std::min(lastMinYHand[0] - stepH * 2.5f, topLineY - 11.5f)
-                : (lastMinYHand[1] - stepH * 2.4f);
+                ? std::max(topLineY - 12.0f, lastMinYHand[0] - stepH * 2.2f)
+                : (lastMinYHand[1] - stepH * 2.3f);
             p.setPen(hand == 0 ? pal.handRight : pal.handLeft);
-            p.drawText(QRectF(nx - 14.0f, ly - 6.0f, 28.0f, 12.0f), Qt::AlignCenter, txt);
+            p.drawText(QRectF(nx - 14.0f, ly - 5.0f, 28.0f, 11.0f), Qt::AlignCenter, txt);
         };
 
         for (const auto& n : song.notes) {

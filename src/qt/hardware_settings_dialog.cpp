@@ -59,7 +59,7 @@ HardwareSettingsDialog::HardwareSettingsDialog(UiTheme theme,
     };
     for (int i = 0; i < 5; ++i) {
         auto* btn = new QPushButton(presetLabels[i], velCard);
-        btn->setProperty("pill", true);
+        btn->setProperty("chip", true);
         btn->setCursor(Qt::PointingHandCursor);
         connect(btn, &QPushButton::clicked, this, [this, i]() {
             if (i == 4) {
@@ -146,7 +146,7 @@ HardwareSettingsDialog::HardwareSettingsDialog(UiTheme theme,
     for (int i = 0; i < 6; ++i) {
         int kc = kKeySizes[i];
         auto* btn = new QPushButton(QStringLiteral("%1 键").arg(kc), kbCard);
-        btn->setProperty("pill", true);
+        btn->setProperty("chip", true);
         btn->setCursor(Qt::PointingHandCursor);
         connect(btn, &QPushButton::clicked, this, [this, kc]() { selectKeyCount(kc, true); });
         keySizeBtns_[i] = btn;

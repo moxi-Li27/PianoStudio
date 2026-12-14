@@ -144,15 +144,15 @@ void RollingScoreWidget::paintEvent(QPaintEvent*) {
             p.fillRect(QRectF(bx0, topLineY - 8.0f, bx1 - bx0, (botLineY - topLineY) + 16.0f), lc);
         }
 
-        // Measure number
+        // Measure number cleanly above beat ruler
         p.setFont(QFont("Microsoft YaHei UI", 8, QFont::DemiBold));
         p.setPen(pal.textMuted);
-        p.drawText(QRectF(bx0 + 4.0f, topLineY - 26.0f, 36.0f, 14.0f),
+        p.drawText(QRectF(bx0 + 4.0f, topLineY - 36.0f, 36.0f, 14.0f),
                    Qt::AlignLeft | Qt::AlignVCenter, QString::number(mIdx + 1));
 
-        // Beat count ruler (1 & 2 &)
+        // Beat count ruler (1 & 2 &) cleanly above top heat strip
         if (overlayCfg_.showBeatCounts) {
-            SheetOverlayLayer::paintBeatCountRuler(p, *song_, pal, bx0 + 6.0f, std::max(24.0f, (bx1 - bx0) - 12.0f), topLineY - 14.0f);
+            SheetOverlayLayer::paintBeatCountRuler(p, *song_, pal, bx0 + 6.0f, std::max(24.0f, (bx1 - bx0) - 12.0f), topLineY - 22.0f);
         }
 
         // Subtle beat ticks inside measure
