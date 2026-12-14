@@ -32,6 +32,79 @@ target_include_directories(clap_headers INTERFACE
 )
 
 # ============================================================================
+# Third-Party: MIT/PD Single-Header Audio Decoders (WAV / FLAC / MP3 / Ogg)
+# ============================================================================
+add_library(audio_decoders INTERFACE)
+target_include_directories(audio_decoders INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/audio_decoders
+)
+
+# ============================================================================
+# Third-Party: SoundTouch v2.3.3 (LGPLv2.1 — STRICTLY Dynamically Linked DLL!)
+# ============================================================================
+set(SOUNDTOUCH_ZIP "${CMAKE_BINARY_DIR}/_deps/soundtouch-2.3.3.zip")
+set(SOUNDTOUCH_EXTRACT "${CMAKE_BINARY_DIR}/_deps/soundtouch-extract")
+set(SOUNDTOUCH_SRC_DIR "${SOUNDTOUCH_EXTRACT}/soundtouch")
+if(NOT EXISTS "${SOUNDTOUCH_SRC_DIR}/include/SoundTouch.h")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/_deps")
+    if(NOT EXISTS "${SOUNDTOUCH_ZIP}")
+        message(STATUS "Downloading SoundTouch 2.3.3 (LGPLv2.1) for dynamic SoundTouch.dll build...")
+        file(DOWNLOAD
+            "https://codeberg.org/soundtouch/soundtouch/archive/2.3.3.zip"
+            "${SOUNDTOUCH_ZIP}"
+            SHOW_PROGRESS
+            TLS_VERIFY ON
+            STATUS _st_dl_status
+        )
+        list(GET _st_dl_status 0 _st_dl_code)
+        if(NOT _st_dl_code EQUAL 0)
+            message(FATAL_ERROR "Failed to download SoundTouch 2.3.3: ${_st_dl_status}")
+        endif()
+    endif()
+    file(ARCHIVE_EXTRACT INPUT "${SOUNDTOUCH_ZIP}" DESTINATION "${SOUNDTOUCH_EXTRACT}")
+endif()
+
+add_library(SoundTouch SHARED
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/AAFilter.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/BPMDetect.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/FIFOSampleBuffer.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/FIRFilter.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/InterpolateCubic.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/InterpolateLinear.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/InterpolateShannon.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/PeakFinder.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/RateTransposer.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/SoundTouch.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/TDStretch.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/cpu_detect_x86.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/mmx_optimized.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouch/sse_optimized.cpp
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouchDLL/SoundTouchDLL.cpp
+)
+target_include_directories(SoundTouch PUBLIC
+    ${SOUNDTOUCH_SRC_DIR}/include
+    ${SOUNDTOUCH_SRC_DIR}/source/SoundTouchDLL
+)
+target_compile_definitions(SoundTouch PRIVATE
+    DLL_EXPORTS
+    SOUNDTOUCH_FLOAT_SAMPLES
+)
+if(MSVC)
+    target_compile_definitions(SoundTouch PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_compile_options(SoundTouch PRIVATE /W0)
+else()
+    target_compile_options(SoundTouch PRIVATE -w)
+endif()
+set_target_properties(SoundTouch PROPERTIES
+    AUTOMOC OFF
+    PREFIX ""
+    OUTPUT_NAME "SoundTouch"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_SOURCE_DIR}/dist_qt"
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_SOURCE_DIR}/dist_qt"
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_SOURCE_DIR}/dist_qt"
+)
+
+# ============================================================================
 # Pure C++20 Qt-Free Core Engine Library (shared by App and Unit Tests)
 # ============================================================================
 add_library(piano_core STATIC
@@ -52,6 +125,13 @@ add_library(piano_core STATIC
     src/plugins/clap/clap_scanner.cpp
     src/plugins/clap/clap_plugin_instance.h
     src/plugins/clap/clap_plugin_instance.cpp
+    src/accompaniment/time_stretcher.h
+    src/accompaniment/soundtouch_stretcher.h
+    src/accompaniment/soundtouch_stretcher.cpp
+    src/accompaniment/audio_decoder.h
+    src/accompaniment/audio_decoder.cpp
+    src/accompaniment/accompaniment_player.h
+    src/accompaniment/accompaniment_player.cpp
     src/audio_wasapi_utils.h
     src/audio_engine.h
     src/audio_engine.cpp
@@ -96,6 +176,8 @@ endif()
 target_link_libraries(piano_core PUBLIC
     miniz
     clap_headers
+    audio_decoders
+    SoundTouch
     winmm
     ole32
     uuid

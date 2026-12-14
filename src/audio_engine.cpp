@@ -1,4 +1,5 @@
 #include "audio_engine.h"
+#include "accompaniment/accompaniment_player.h"
 
 #include <windows.h>
 #include <audioclient.h>
@@ -562,6 +563,11 @@ void AudioEngine::renderAudioBlock(float* interleavedStereo, int numFrames) {
         synth_->render(interleavedStereo, numFrames);
     } else {
         std::memset(interleavedStereo, 0, static_cast<size_t>(numFrames) * 2 * sizeof(float));
+    }
+
+    // Mix lock-free background accompaniment track (zero locks, zero allocs, never delays local piano!)
+    if (AccompanimentPlayer* acc = accompaniment_.load(std::memory_order_acquire)) {
+        acc->mixIntoAudioBlock(interleavedStereo, numFrames);
     }
 
     mixMetronome(interleavedStereo, numFrames, sr);

@@ -12,6 +12,8 @@
 
 namespace piano {
 
+class AccompanimentPlayer;
+
 enum class AudioDriverMode {
     WasapiShared = 0,    // Low-latency shared (doesn't mute other apps / tutorials!)
     WasapiExclusive = 1, // Direct exclusive hardware buffer (~3-5ms)
@@ -100,6 +102,11 @@ public:
     using PreRenderHook = std::function<void(int numFrames, int sampleRate)>;
     void setPreRenderHook(PreRenderHook hook);
 
+    // Optional lock-free accompaniment mixer (mixed after piano synth, before metronome)
+    void setAccompanimentPlayer(AccompanimentPlayer* player) {
+        accompaniment_.store(player, std::memory_order_release);
+    }
+
     // Internal callback entry used by ASIO static callbacks
     void renderAudioBlock(float* interleavedStereo, int numFrames);
 
@@ -112,6 +119,7 @@ private:
     void mixMetronome(float* interleavedStereo, int numFrames, int sr);
 
     ISynthEngine* synth_ = nullptr;
+    std::atomic<AccompanimentPlayer*> accompaniment_{nullptr};
 
     std::atomic<bool> running_{false};
     std::atomic<bool> stopRequested_{false};

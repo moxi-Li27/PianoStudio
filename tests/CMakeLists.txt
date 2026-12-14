@@ -33,9 +33,17 @@ add_executable(piano_core_tests
     test_practice_engine.cpp
     test_phase2b_core.cpp
     test_clap_host.cpp
+    test_accompaniment.cpp
 )
 
-add_dependencies(piano_core_tests mock_clap_plugin)
+add_dependencies(piano_core_tests mock_clap_plugin SoundTouch)
+
+# Copy dynamically linked SoundTouch.dll next to piano_core_tests.exe for CTest on MSVC & MSYS2
+add_custom_command(TARGET piano_core_tests POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:SoundTouch>"
+        "$<TARGET_FILE_DIR:piano_core_tests>/SoundTouch.dll"
+)
 
 target_link_libraries(piano_core_tests PRIVATE
     piano_core
