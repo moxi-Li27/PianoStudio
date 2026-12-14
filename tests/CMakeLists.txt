@@ -16,6 +16,7 @@ add_executable(piano_core_tests
     test_song_library.cpp
     test_synth_engine.cpp
     test_recorder.cpp
+    test_practice_engine.cpp
 )
 
 target_link_libraries(piano_core_tests PRIVATE

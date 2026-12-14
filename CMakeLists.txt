@@ -48,6 +48,8 @@ add_library(piano_core STATIC
     src/midi_parser.cpp
     src/musicxml_parser.cpp
     src/builtin_curriculum.cpp
+    src/practice_engine.h
+    src/practice_engine.cpp
 )
 
 target_include_directories(piano_core PUBLIC
