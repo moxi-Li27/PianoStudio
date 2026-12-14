@@ -26,11 +26,12 @@ QString PianoMainWindow::recordingsDirPath() const {
 }
 
 void PianoMainWindow::updatePracticeSummary() {
-    if (!waterfallPage_) return;
     int mins = static_cast<int>(todayPracticeSec_ / 60.0);
-    waterfallPage_->setPracticeSummaryText(
-        QStringLiteral("✦ 今日有效练琴 %1 分钟 · 连续打卡 %2 天 · 累计弹奏 %3 音")
-            .arg(mins).arg(practiceStreakDays_).arg(totalNotesPlayed_));
+    practiceSummaryText_ = QStringLiteral("✦ 今日有效练琴 %1 分钟 · 连续打卡 %2 天 · 累计弹奏 %3 音")
+                               .arg(mins).arg(practiceStreakDays_).arg(totalNotesPlayed_);
+    if (waterfallPage_) {
+        waterfallPage_->setPracticeSummaryText(practiceSummaryText_);
+    }
 }
 
 void PianoMainWindow::saveUserSettings() {
@@ -47,6 +48,10 @@ void PianoMainWindow::saveUserSettings() {
     s.setValue("selectedScaleIndex", selectedScaleIndex_);
     s.setValue("pcKeyBaseMidi", pcKeyBaseMidi_);
     s.setValue("pcKeyLayout", static_cast<int>(pcKeyLayout_));
+    s.endGroup();
+
+    s.beginGroup("Wizard");
+    s.setValue("wizardCompleted", wizardCompleted_);
     s.endGroup();
 
     auto m = audio_.getMetronomeState();
@@ -123,11 +128,10 @@ void PianoMainWindow::loadUserSettings() {
 
     keyboardVisible_ = s.value("keyboardVisible", true).toBool();
     if (pianoWidget_) pianoWidget_->setVisible(keyboardVisible_);
-    if (keyboardToggleBtn_) {
-        keyboardToggleBtn_->setText(keyboardVisible_ ? QStringLiteral("藏键盘") : QStringLiteral("显键盘"));
-        keyboardToggleBtn_->setProperty("accent", !keyboardVisible_);
-        keyboardToggleBtn_->style()->unpolish(keyboardToggleBtn_);
-        keyboardToggleBtn_->style()->polish(keyboardToggleBtn_);
+    if (keyboardHandleBtn_) {
+        keyboardHandleBtn_->setText(keyboardVisible_
+            ? QStringLiteral("▾ 收起琴键")
+            : QStringLiteral("▴ 展开琴键"));
     }
 
     showNoteLabels_      = s.value("showNoteLabels", true).toBool();
@@ -158,6 +162,10 @@ void PianoMainWindow::loadUserSettings() {
     pcKeyBaseMidi_ = std::clamp(s.value("pcKeyBaseMidi", 48).toInt(), 24, 72);
     pcKeyLayout_ = static_cast<PcKeyLayout>(std::clamp(s.value("pcKeyLayout", 0).toInt(), 0, 2));
     if (pianoWidget_) pianoWidget_->setPcKeyMap(pcKeyPlayEnabled_, pcKeyBaseMidi_, pcKeyLayout_);
+    s.endGroup();
+
+    s.beginGroup("Wizard");
+    wizardCompleted_ = s.value("wizardCompleted", false).toBool();
     s.endGroup();
 
     s.beginGroup("Metronome");

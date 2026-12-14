@@ -137,6 +137,55 @@ inline QString buildGlobalStyleSheet(UiTheme theme) {
             background-color: %3;
             border-bottom: 1px solid %4;
         }
+        QFrame#ModeSegment, QFrame#ViewSegment, QFrame#SpeedCapsule, QFrame#MetroCapsule {
+            background-color: %9;
+            border: 1px solid %4;
+            border-radius: 7px;
+        }
+        QPushButton[seg="true"] {
+            background-color: transparent;
+            border: none;
+            border-radius: 5px;
+            color: %7;
+            padding: 3px 9px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+        QPushButton[seg="true"]:hover {
+            color: %2;
+            background-color: %10;
+        }
+        QPushButton[seg="true"][active="true"] {
+            color: %12;
+            background-color: %8;
+        }
+        QPushButton[iconBtn="true"] {
+            padding: 3px 7px;
+            min-width: 28px;
+            font-size: 13px;
+        }
+        QPushButton#KeyboardHandleBtn {
+            background-color: %3;
+            color: %7;
+            border: 1px solid %4;
+            border-bottom: none;
+            border-top-left-radius: 7px;
+            border-top-right-radius: 7px;
+            border-bottom-left-radius: 0px;
+            border-bottom-right-radius: 0px;
+            padding: 1px 14px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        QPushButton#KeyboardHandleBtn:hover {
+            color: %8;
+            border-color: %8;
+        }
+        QFrame#ChordFloatPill {
+            background-color: %5;
+            border: 1px solid %4;
+            border-radius: 10px;
+        }
         QFrame[card="true"] {
             background-color: %5;
             border: 1px solid %4;

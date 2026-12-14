@@ -1,9 +1,15 @@
 #include "main_window.h"
 #include "audio_settings_dialog.h"
+#include "overlay_drawer.h"
+#include "practice_settings_popover.h"
 #include "practice_stats_dialog.h"
 #include "recordings_dialog.h"
 #include "score_import_dialog.h"
+#include "song_library_drawer.h"
+#include "wizard/audio_troubleshooter_dialog.h"
+#include "wizard/connect_piano_wizard.h"
 
+#include <QApplication>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -12,6 +18,7 @@
 #include <QInputDialog>
 #include <QMenu>
 #include <QPushButton>
+#include <QScreen>
 
 #include <algorithm>
 #include <cmath>
@@ -115,9 +122,9 @@ void PianoMainWindow::openQuickScoreImport() {
     ScoreImportDialog dlg(songLibrary_, theme_, this);
     if (dlg.exec() == QDialog::Accepted && !dlg.firstImportedFilePath().isEmpty()) {
         if (waterfallPage_ && waterfallPage_->importExternalScoreFile(dlg.firstImportedFilePath())) {
-            switchTab(2);
+            switchTab(1);
             if (dlg.importedCount() > 1) {
-                showNotice(QStringLiteral("已成功导入 %1 首曲谱至「我的教材」书架！").arg(dlg.importedCount()));
+                showNotice(QStringLiteral("已成功导入 %1 首曲谱至「我的曲谱」书架！").arg(dlg.importedCount()));
             }
         }
     }
@@ -137,9 +144,9 @@ void PianoMainWindow::openRecordingsLibrary() {
     connect(&dlg, &RecordingsDialog::playSavedFileRequested, this, &PianoMainWindow::playSavedRecordingFile);
     connect(&dlg, &RecordingsDialog::reviewSavedFileRequested, this, [this](const QString& path) {
         if (waterfallPage_ && waterfallPage_->importExternalScoreFile(path)) {
-            waterfallPage_->toggleViewShortcut(); // ensure easy visual check
-            switchTab(2);
-            showNotice(QStringLiteral("已将历史录音载入复盘视图（可自由切换瀑布流/整曲五线谱）"));
+            waterfallPage_->setViewMode(PracticeViewMode::FullSheetScore);
+            switchTab(1);
+            showNotice(QStringLiteral("已将历史录音载入复盘视图（可自由切换五线谱/瀑布流）"));
         }
     });
     dlg.exec();
@@ -230,7 +237,7 @@ void PianoMainWindow::reviewCurrentRecording() {
 
     if (waterfallPage_) {
         waterfallPage_->loadCustomSong(s, true);
-        switchTab(2);
+        switchTab(1);
         showNotice(QStringLiteral("已将刚才的录音转为整曲五线谱复盘！"));
     }
 }
@@ -334,6 +341,201 @@ void PianoMainWindow::saveRecordingDialog() {
     } else {
         showNotice(QStringLiteral("保存失败: ") + QString::fromStdWString(err), true);
     }
+}
+
+void PianoMainWindow::openSongLibraryDrawer() {
+    if (!overlayDrawer_ || !songLibraryDrawer_) return;
+    if (waterfallPage_) waterfallPage_->pauseAndRelease();
+    songLibraryDrawer_->refresh(waterfallPage_ ? waterfallPage_->currentSongIndex() : 0, practiceSummaryText_);
+    overlayDrawer_->openWithContent(QStringLiteral("曲库与我的教材"),
+                                    songLibraryDrawer_,
+                                    OverlayDrawer::Side::Left,
+                                    540);
+}
+
+void PianoMainWindow::openTheoryGuideDrawer() {
+    if (!overlayDrawer_ || !theoryGuidePage_) return;
+    overlayDrawer_->openWithContent(QStringLiteral("互动乐理速查"),
+                                    theoryGuidePage_,
+                                    OverlayDrawer::Side::Right,
+                                    620);
+}
+
+void PianoMainWindow::showPracticeSettingsPopover() {
+    if (!practicePopover_ || !waterfallPage_ || !practiceSettingsBtn_) return;
+    practicePopover_->syncState(waterfallPage_->practiceSettingsSnapshot());
+    practicePopover_->showBelow(practiceSettingsBtn_);
+}
+
+void PianoMainWindow::showFreePlayAssistPopover() {
+    if (!freeAssistPopover_ || !freeAssistBtn_) return;
+    freeAssistPopover_->adjustSize();
+    QPoint pt = freeAssistBtn_->mapToGlobal(QPoint(freeAssistBtn_->width() - freeAssistPopover_->width(),
+                                                   freeAssistBtn_->height() + 6));
+    if (QScreen* scr = QApplication::screenAt(pt)) {
+        QRect avail = scr->availableGeometry();
+        pt.setX(std::clamp(pt.x(), avail.left() + 8, avail.right() - freeAssistPopover_->width() - 8));
+        pt.setY(std::clamp(pt.y(), avail.top() + 8, avail.bottom() - freeAssistPopover_->height() - 8));
+    }
+    freeAssistPopover_->move(pt);
+    freeAssistPopover_->show();
+    freeAssistPopover_->raise();
+}
+
+void PianoMainWindow::showConnectPianoMenu(const QPoint& globalPos) {
+    QMenu menu(this);
+
+    QString devHeader = midi_.isConnected()
+        ? QStringLiteral("● 已连接：%1").arg(QString::fromStdWString(midi_.currentDeviceName()))
+        : QStringLiteral("○ 尚未检测到实体钢琴");
+    QAction* hdr = menu.addAction(devHeader);
+    hdr->setEnabled(false);
+    menu.addSeparator();
+
+    const SoundSourceMode srcMode = audio_.soundSourceMode();
+
+    QAction* pcHeadphone = menu.addAction(QStringLiteral("🎧 耳机插在电脑上（电脑低延迟发声）"));
+    pcHeadphone->setCheckable(true);
+    pcHeadphone->setChecked(srcMode == SoundSourceMode::PcSynth && !pcKeyPlayEnabled_);
+    connect(pcHeadphone, &QAction::triggered, this, [this]() {
+        audio_.setSoundSourceMode(SoundSourceMode::PcSynth);
+        if (!audio_.isRunning()) audio_.start(AudioDriverMode::WasapiShared, L"");
+        if (midi_.isConnected() && pcKeyPlayEnabled_) setPcKeyPlayEnabled(false, false);
+        updateTopStatusButtons();
+        saveUserSettings();
+        showNotice(QStringLiteral("已切至「耳机插在电脑上」：电脑本地低延迟发声"));
+    });
+
+    QAction* pianoHeadphone = menu.addAction(QStringLiteral("🎹 耳机插在电钢上（静默伴学，防回声）"));
+    pianoHeadphone->setCheckable(true);
+    pianoHeadphone->setChecked(srcMode == SoundSourceMode::PianoDirectMonitor);
+    connect(pianoHeadphone, &QAction::triggered, this, [this]() {
+        midi_.openPreferredOutput();
+        audio_.setSoundSourceMode(SoundSourceMode::PianoDirectMonitor);
+        if (pcKeyPlayEnabled_) setPcKeyPlayEnabled(false, false);
+        updateTopStatusButtons();
+        saveUserSettings();
+        showNotice(QStringLiteral("已切至「耳机插在电钢上」：电脑静默伴学，防重音回声"));
+    });
+
+    QAction* pcKeyTry = menu.addAction(QStringLiteral("⌨️ 先用电脑键盘试玩"));
+    pcKeyTry->setCheckable(true);
+    pcKeyTry->setChecked(pcKeyPlayEnabled_);
+    connect(pcKeyTry, &QAction::triggered, this, [this]() {
+        audio_.setSoundSourceMode(SoundSourceMode::PcSynth);
+        if (!audio_.isRunning()) audio_.start(AudioDriverMode::WasapiShared, L"");
+        setPcKeyPlayEnabled(!pcKeyPlayEnabled_, true);
+        updateTopStatusButtons();
+        saveUserSettings();
+    });
+
+    menu.addSeparator();
+
+    QAction* wizardAct = menu.addAction(QStringLiteral("✨ 打开 3 步连接钢琴向导…"));
+    connect(wizardAct, &QAction::triggered, this, [this]() { openConnectPianoWizard(false); });
+
+    QAction* fixAct = menu.addAction(QStringLiteral("🔧 没声音？一键排查…"));
+    connect(fixAct, &QAction::triggered, this, &PianoMainWindow::openAudioTroubleshooter);
+
+    menu.exec(globalPos);
+}
+
+void PianoMainWindow::showSettingsGearMenu(const QPoint& globalPos) {
+    QMenu menu(this);
+
+    QAction* recLibAct = menu.addAction(QStringLiteral("🎼 录音库与看谱复盘…"));
+    connect(recLibAct, &QAction::triggered, this, &PianoMainWindow::openRecordingsLibrary);
+
+    if (recorder_.hasRecording()) {
+        QAction* playRecAct = menu.addAction(recorder_.isPlaying()
+            ? QStringLiteral("■ 停止回放刚才录音")
+            : QStringLiteral("▶ 回放刚才的录音"));
+        connect(playRecAct, &QAction::triggered, this, [this]() {
+            if (recorder_.isPlaying()) recorder_.stopPlayback();
+            else recorder_.startPlayback();
+            updateTopStatusButtons();
+        });
+        QAction* saveRecAct = menu.addAction(QStringLiteral("💾 导出刚才录音为 .mid…"));
+        connect(saveRecAct, &QAction::triggered, this, &PianoMainWindow::saveRecordingDialog);
+    }
+
+    QAction* statsAct = menu.addAction(QStringLiteral("📊 练习统计与错音报告…"));
+    connect(statsAct, &QAction::triggered, this, &PianoMainWindow::openPracticeStats);
+
+    QAction* theoryAct = menu.addAction(QStringLiteral("📖 乐理速查（滑出抽屉）"));
+    connect(theoryAct, &QAction::triggered, this, &PianoMainWindow::openTheoryGuideDrawer);
+
+    menu.addSeparator();
+
+    QMenu* pcSub = menu.addMenu(QStringLiteral("⌨️ 电脑键盘试弹"));
+    QAction* pcToggle = pcSub->addAction(pcKeyPlayEnabled_ ? QStringLiteral("关闭电脑键盘弹琴") : QStringLiteral("开启电脑键盘弹琴"));
+    connect(pcToggle, &QAction::triggered, this, [this]() { setPcKeyPlayEnabled(!pcKeyPlayEnabled_, true); });
+    pcSub->addSeparator();
+    const std::pair<PcKeyLayout, QString> layouts[3] = {
+        { PcKeyLayout::ThreeRow21,   QStringLiteral("三排 21 键自然排（推荐）") },
+        { PcKeyLayout::AutoPiano61,  QStringLiteral("AutoPiano 标准 61 键") },
+        { PcKeyLayout::DawChromatic, QStringLiteral("编曲黑白仿真排") }
+    };
+    for (const auto& [layId, label] : layouts) {
+        QAction* a = pcSub->addAction(label);
+        a->setCheckable(true);
+        a->setChecked(pcKeyLayout_ == layId);
+        connect(a, &QAction::triggered, this, [this, layId]() { setPcKeyLayout(layId, true); });
+    }
+
+    menu.addSeparator();
+
+    QAction* advAudioAct = menu.addAction(QStringLiteral("⚙️ 高级音频设置…"));
+    connect(advAudioAct, &QAction::triggered, this, &PianoMainWindow::openAudioSettings);
+
+    menu.exec(globalPos);
+}
+
+void PianoMainWindow::openConnectPianoWizard(bool isFirstLaunch) {
+    if (waterfallPage_) waterfallPage_->pauseAndRelease();
+    ConnectPianoWizard dlg(audio_, synth_, midi_, theme_, this);
+    const int res = dlg.exec();
+
+    // Persist wizardCompleted=true on both completion and skip so future launches never interrupt
+    wizardCompleted_ = true;
+
+    if (res == QDialog::Accepted) {
+        auto choice = dlg.chosenMode();
+        if (choice == WizardMonitorChoice::HeadphonesOnPc) {
+            audio_.setSoundSourceMode(SoundSourceMode::PcSynth);
+            if (!audio_.isRunning()) audio_.start(AudioDriverMode::WasapiShared, L"");
+            if (midi_.isConnected() && pcKeyPlayEnabled_) setPcKeyPlayEnabled(false, false);
+            showNotice(QStringLiteral("配置完成！耳机插电脑模式已就绪，开始练琴吧"));
+        } else if (choice == WizardMonitorChoice::HeadphonesOnPiano) {
+            midi_.openPreferredOutput();
+            audio_.setSoundSourceMode(SoundSourceMode::PianoDirectMonitor);
+            if (pcKeyPlayEnabled_) setPcKeyPlayEnabled(false, false);
+            showNotice(QStringLiteral("配置完成！耳机插电钢静默伴学模式已就绪"));
+        } else if (choice == WizardMonitorChoice::PlayWithPcKeyboard) {
+            audio_.setSoundSourceMode(SoundSourceMode::PcSynth);
+            if (!audio_.isRunning()) audio_.start(AudioDriverMode::WasapiShared, L"");
+            setPcKeyPlayEnabled(true, false);
+            showNotice(QStringLiteral("已开启电脑键盘试玩（Z–M / A–J / Q–U），随时可从右上角连接实体钢琴"));
+        }
+    } else if (isFirstLaunch && !midi_.isConnected()) {
+        setPcKeyPlayEnabled(true, false);
+        showNotice(QStringLiteral("已跳过向导并开启电脑键盘试玩，随时可点右上角「连接钢琴 ▾」重新连接"));
+    }
+
+    updateTopStatusButtons();
+    saveUserSettings();
+}
+
+void PianoMainWindow::openAudioTroubleshooter() {
+    AudioTroubleshooterDialog dlg(audio_, synth_, midi_, theme_, this);
+    connect(&dlg, &AudioTroubleshooterDialog::openAdvancedAudioRequested, this, &PianoMainWindow::openAudioSettings);
+    connect(&dlg, &AudioTroubleshooterDialog::settingsRepaired, this, [this](const QString& msg) {
+        showNotice(msg);
+        updateTopStatusButtons();
+        saveUserSettings();
+    });
+    dlg.exec();
+    updateTopStatusButtons();
 }
 
 } // namespace piano::qtui

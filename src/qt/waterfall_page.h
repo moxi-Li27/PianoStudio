@@ -2,6 +2,7 @@
 
 #include "midi_input.h"
 #include "practice_engine.h"
+#include "practice_settings_popover.h"
 #include "sheet_music_widget.h"
 #include "song_library.h"
 #include "theme_tokens.h"
@@ -11,8 +12,6 @@
 #include <vector>
 
 class QLabel;
-class QPushButton;
-class QSlider;
 class QStackedWidget;
 
 namespace piano::qtui {
@@ -37,17 +36,48 @@ public:
     void setGpuAccelerationEnabled(bool enabled);
     bool isGpuAccelerationEnabled() const { return gpuAccelEnabled_; }
 
+    // Song & Transport API (driven by minimalist top bar & drawers)
     void loadSongByIndex(int index);
     void loadCustomSong(const SongData& song, bool preferSheetView = false);
     bool importExternalScoreFile(const QString& filePath);
     void setPracticeSummaryText(const QString& summary);
     void onKeyStatesUpdated(const std::array<KeyVisualState, 128>& keys, float dt, bool sustainPedal = false);
     void pauseAndRelease();
-    void scrollSheetPages(int deltaPages);
+
+    void togglePlayPause();
+    void restartSong();
     void togglePlayShortcut();
     void restartShortcut();
     void toggleViewShortcut();
+    void scrollSheetPages(int deltaPages);
     void nudgeMeasures(int deltaMeasures);
+
+    // Practice settings & view controls
+    void setViewMode(PracticeViewMode mode);
+    void setHandMode(PracticeHandMode mode);
+    void setWaitMode(bool enabled);
+    void setCountInEnabled(bool enabled);
+    void setAutoSpeedTrain(bool enabled);
+    void setAdaptiveTempoEnabled(bool enabled);
+    void setShowBarLabels(bool enabled);
+    void setSpeedPercent(int pct);
+    void stepSpeedPercent(int deltaPct);
+    void setLoopPointA();
+    void setLoopPointB();
+    void clearLoop();
+    void adjustSheetZoom(float delta);
+    void setTwoPageSpread(bool enabled);
+    void setPedalPageTurn(bool enabled);
+
+    // Read-only state queries for top bar & popover sync
+    int currentSongIndex() const { return currentSongIndex_; }
+    bool isPlaying() const { return engine_.isPlaying(); }
+    int speedPercent() const { return engine_.speedPercent(); }
+    int effectiveBpm() const { return engine_.effectiveBpm(); }
+    bool adaptiveTempoEnabled() const { return engine_.adaptiveTempoEnabled(); }
+    PracticeHandMode handMode() const { return engine_.handMode(); }
+    PracticeViewMode viewMode() const { return viewMode_; }
+    PracticeSettingsSnapshot practiceSettingsSnapshot() const;
 
 signals:
     void hintNotesChanged(const std::vector<int>& hintMidiNotes);
@@ -57,23 +87,15 @@ signals:
     void statusNotice(const QString& msg, bool isWarning = false);
     void noteMistakeRecorded(int midiNote);
     void practiceStatsRequested();
+    void practiceStateChanged();
 
 private:
     void buildUi();
-    void openCourseDrawer();
-    void openImportScoreDialog();
-    void togglePlayPause();
-    void restartSong();
     void startCountInIfEnabled();
     void seekToBeat(double beat);
-    void setViewMode(PracticeViewMode mode);
-    void setHandMode(PracticeHandMode mode);
-    void setLoopPointA();
-    void setLoopPointB();
-    void clearLoop();
     void loopSingleMeasure(int measureIdx);
     void emitReleasedNotes(const std::vector<int>& notes);
-    void updateControlLabels();
+    void updateInfoStrip();
     double defaultStartBeatForView() const;
     void syncActiveWaterfallCanvas();
 
@@ -103,28 +125,9 @@ private:
     std::array<bool, 128> prevPressed_{};
     std::vector<int> lastWaitingHints_;
 
-    // UI widgets
-    QPushButton* bookDrawerBtn_ = nullptr;
+    // Minimal 26px read-only info strip (zero button clutter!)
     QLabel* songTitleLbl_ = nullptr;
-    QLabel* songMetaLbl_ = nullptr;
     QLabel* lessonTipLbl_ = nullptr;
-    std::array<QPushButton*, 2> viewBtns_{};
-    QPushButton* zoomOutBtn_ = nullptr;
-    QPushButton* zoomInBtn_ = nullptr;
-    QPushButton* twoPageBtn_ = nullptr;
-    QPushButton* pedalTurnBtn_ = nullptr;
-    QPushButton* playBtn_ = nullptr;
-    std::array<QPushButton*, 4> handBtns_{};
-    QPushButton* waitBtn_ = nullptr;
-    QPushButton* countInBtn_ = nullptr;
-    QPushButton* speedTrainBtn_ = nullptr;
-    QPushButton* adaptiveBtn_ = nullptr;
-    QPushButton* labelBtn_ = nullptr;
-    QSlider* speedSlider_ = nullptr;
-    QLabel* speedValLbl_ = nullptr;
-    QPushButton* loopABtn_ = nullptr;
-    QPushButton* loopBBtn_ = nullptr;
-    QPushButton* loopClearBtn_ = nullptr;
     QLabel* progressLbl_ = nullptr;
 
     SheetMusicWidget* sheetWidget_ = nullptr;

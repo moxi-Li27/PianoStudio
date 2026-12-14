@@ -19,6 +19,7 @@
 #include <unordered_map>
 #include <vector>
 
+class QFrame;
 class QLabel;
 class QPushButton;
 class QStackedWidget;
@@ -26,6 +27,9 @@ class QTimer;
 
 namespace piano::qtui {
 
+class OverlayDrawer;
+class PracticeSettingsPopover;
+class SongLibraryDrawer;
 class ToastBanner;
 class ToggleSwitch;
 class VelocityMeterWidget;
@@ -51,14 +55,28 @@ private:
     void buildUi();
     QWidget* buildTopHeaderBar();
     QWidget* buildFreePlayPage();
-    QWidget* buildPlaceholderPage(const QString& title, const QString& desc);
+    QFrame* buildFreePlayAssistPopover();
+    QWidget* buildKeyboardHandleBar();
 
     void applyTheme(UiTheme theme);
     void applyWindowsTitleBarTheme(UiTheme theme);
     void switchTab(int index);
+    void updateTopBarForMode();
+    void updatePracticeControlsUi();
+    void toggleKeyboardVisible();
     void selectScaleHelper(int scaleIndex, bool announce = true);
     void playDemoSequence(const std::vector<DemoNoteEvent>& events);
     void stopDemoNotes();
+
+    // Drawers, popovers & menus
+    void openSongLibraryDrawer();
+    void openTheoryGuideDrawer();
+    void showPracticeSettingsPopover();
+    void showFreePlayAssistPopover();
+    void showConnectPianoMenu(const QPoint& globalPos);
+    void showSettingsGearMenu(const QPoint& globalPos);
+    void openConnectPianoWizard(bool isFirstLaunch = false);
+    void openAudioTroubleshooter();
 
     void showMetronomeMenu(const QPoint& globalPos);
     void openQuickScoreImport();
@@ -87,6 +105,7 @@ private:
     void loadUserSettings();
     void saveUserSettings();
     void updatePracticeSummary();
+    void repositionFreePlayChordPill();
 
     PianoSynthEngine synth_;
     AudioEngine audio_;
@@ -95,41 +114,79 @@ private:
     SongLibrary songLibrary_;
 
     UiTheme theme_ = UiTheme::ObsidianDark;
-    int activeTab_ = 0;
+    int activeTab_ = 0; // 0 = 自由弹, 1 = 练曲, 2 = 识谱练耳
     int selectedScaleIndex_ = 0;
     bool showNoteLabels_ = true;
     bool showSolfege_ = false;
     bool animationsEnabled_ = true;
     bool waterfallGpuEnabled_ = true;
+    bool wizardCompleted_ = false;
     bool keyboardVisible_ = true;
     bool pcKeyPlayEnabled_ = false;
     PcKeyLayout pcKeyLayout_ = PcKeyLayout::ThreeRow21;
-    int pcKeyBaseMidi_ = 48; // C3..B5 (ThreeRow21) / C3..E5 (DawChromatic)
+    int pcKeyBaseMidi_ = 48;
     bool pcSustainHeld_ = false;
     std::unordered_map<int, int> activePcKeys_;
     double lastTickSec_ = 0.0;
     double lastHotplugCheckSec_ = 0.0;
 
-    // Header widgets
-    std::array<QPushButton*, 4> navBtns_{};
+    // Minimalist 42px Top Header Widgets
+    QPushButton* songDrawerBtn_ = nullptr;
+    std::array<QPushButton*, 3> modeBtns_{};
+
+    QPushButton* playPracticeBtn_ = nullptr;
     QPushButton* recBtn_ = nullptr;
-    QPushButton* playRecBtn_ = nullptr;
-    QPushButton* saveRecBtn_ = nullptr;
+    QFrame* speedCapsule_ = nullptr;
+    QPushButton* speedMinusBtn_ = nullptr;
+    QPushButton* speedValueBtn_ = nullptr;
+    QPushButton* speedPlusBtn_ = nullptr;
+    QFrame* metroCapsule_ = nullptr;
     QPushButton* metroToggleBtn_ = nullptr;
     QPushButton* metroMenuBtn_ = nullptr;
-    QPushButton* audioStatusBtn_ = nullptr;
-    QPushButton* pcKeyBtn_ = nullptr;
-    QPushButton* keyboardToggleBtn_ = nullptr;
+    QPushButton* practiceSettingsBtn_ = nullptr;
+    QPushButton* freeAssistBtn_ = nullptr;
+
+    QFrame* viewSegment_ = nullptr;
+    QPushButton* viewSheetBtn_ = nullptr;
+    QPushButton* viewWaterfallBtn_ = nullptr;
+    QPushButton* connectPianoBtn_ = nullptr;
     QPushButton* themeBtn_ = nullptr;
     QPushButton* fullscreenBtn_ = nullptr;
+    QPushButton* settingsGearBtn_ = nullptr;
 
-    // Main stage & keyboard
+    // Bottom keyboard collapse handle
+    QPushButton* keyboardHandleBtn_ = nullptr;
+
+    // Main stage & overlay components
     QStackedWidget* stageStack_ = nullptr;
+    QWidget* freePlayPage_ = nullptr;
     GrandStaffWidget* staffWidget_ = nullptr;
-    SightReadingPage* sightReadingPage_ = nullptr;
     WaterfallPage* waterfallPage_ = nullptr;
-    TheoryGuidePage* theoryGuidePage_ = nullptr;
+    SightReadingPage* sightReadingPage_ = nullptr;
+    TheoryGuidePage* theoryGuidePage_ = nullptr; // Hosted inside OverlayDrawer
     PianoKeyboardWidget* pianoWidget_ = nullptr;
+
+    OverlayDrawer* overlayDrawer_ = nullptr;
+    SongLibraryDrawer* songLibraryDrawer_ = nullptr;
+    PracticeSettingsPopover* practicePopover_ = nullptr;
+    QFrame* freeAssistPopover_ = nullptr;
+
+    // Floating FreePlay chord pill (zero layout squeeze)
+    QFrame* chordFloatPill_ = nullptr;
+    QLabel* chordSymbolLbl_ = nullptr;
+    QLabel* chordChineseLbl_ = nullptr;
+    QLabel* chordNotesLbl_ = nullptr;
+    QLabel* pedalLampLbl_ = nullptr;
+
+    // FreePlay Assist Popover controls
+    std::vector<QPushButton*> scaleChips_;
+    VelocityMeterWidget* leftMeter_ = nullptr;
+    VelocityMeterWidget* rightMeter_ = nullptr;
+    ToggleSwitch* labelsSwitch_ = nullptr;
+    ToggleSwitch* solfegeSwitch_ = nullptr;
+    ToggleSwitch* animSwitch_ = nullptr;
+
+    ToastBanner* toastBanner_ = nullptr;
 
     uint64_t demoGeneration_ = 0;
     std::vector<int> activeDemoNotes_;
@@ -141,21 +198,9 @@ private:
     int practiceStreakDays_ = 1;
     int totalNotesPlayed_ = 0;
     float activePracticeGraceSec_ = 0.0f;
+    QString practiceSummaryText_;
     std::map<QString, double> dailyHistorySec_;
     std::array<int, 128> noteErrorCounts_{};
-
-    // Right inspector widgets
-    QLabel* chordSymbolLbl_ = nullptr;
-    QLabel* chordChineseLbl_ = nullptr;
-    QLabel* chordNotesLbl_ = nullptr;
-    std::vector<QPushButton*> scaleChips_;
-    VelocityMeterWidget* leftMeter_ = nullptr;
-    VelocityMeterWidget* rightMeter_ = nullptr;
-    QLabel* pedalLampLbl_ = nullptr;
-    ToggleSwitch* labelsSwitch_ = nullptr;
-    ToggleSwitch* solfegeSwitch_ = nullptr;
-    ToggleSwitch* animSwitch_ = nullptr;
-    ToastBanner* toastBanner_ = nullptr;
 
     QTimer* uiTimer_ = nullptr;
     QString lastChordSym_;

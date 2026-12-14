@@ -1,17 +1,12 @@
 #include "waterfall_page.h"
-#include "course_drawer_dialog.h"
-#include "score_import_dialog.h"
 #include "waterfall_cpu_canvas.h"
 #include "waterfall_gpu_canvas.h"
 #include "waterfall_scene.h"
 
-#include <QFrame>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QPushButton>
-#include <QSlider>
 #include <QStackedWidget>
-#include <QStyle>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -30,255 +25,37 @@ WaterfallPage::WaterfallPage(SongLibrary& library, QWidget* parent)
 
 void WaterfallPage::buildUi() {
     auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(0, 6, 0, 0);
-    root->setSpacing(4);
+    root->setContentsMargins(0, 2, 0, 0);
+    root->setSpacing(2);
 
-    auto* ctrlWrap = new QWidget(this);
-    auto* ctrlWrapLay = new QVBoxLayout(ctrlWrap);
-    ctrlWrapLay->setContentsMargins(14, 0, 14, 0);
-    ctrlWrapLay->setSpacing(0);
+    // Ultra-clean 26px single-line song/progress ribbon (zero button clutter!)
+    auto* infoStrip = new QWidget(this);
+    infoStrip->setFixedHeight(26);
+    auto* infoLay = new QHBoxLayout(infoStrip);
+    infoLay->setContentsMargins(16, 0, 16, 0);
+    infoLay->setSpacing(10);
 
-    auto* barCard = new QFrame(ctrlWrap);
-    barCard->setProperty("card", true);
-    auto* cardLay = new QVBoxLayout(barCard);
-    cardLay->setContentsMargins(12, 7, 12, 7);
-    cardLay->setSpacing(5);
+    songTitleLbl_ = new QLabel(QStringLiteral("未选择课程"), infoStrip);
+    songTitleLbl_->setStyleSheet("font-size: 12px; font-weight: 700;");
+    infoLay->addWidget(songTitleLbl_);
 
-    // Row 1: Course Drawer | Song Title | View Switcher | Sheet Controls | Progress
-    auto* row1 = new QHBoxLayout();
-    row1->setSpacing(8);
-
-    bookDrawerBtn_ = new QPushButton(QStringLiteral("📚 课程书架 ▾"), barCard);
-    bookDrawerBtn_->setProperty("accent", true);
-    bookDrawerBtn_->setCursor(Qt::PointingHandCursor);
-    connect(bookDrawerBtn_, &QPushButton::clicked, this, &WaterfallPage::openCourseDrawer);
-    row1->addWidget(bookDrawerBtn_);
-
-    songTitleLbl_ = new QLabel(QStringLiteral("未选择课程"), barCard);
-    songTitleLbl_->setStyleSheet("font-size: 13px; font-weight: 700;");
-    songTitleLbl_->setMaximumWidth(280);
-    row1->addWidget(songTitleLbl_);
-
-    songMetaLbl_ = new QLabel(barCard);
-    songMetaLbl_->setProperty("sectionTitle", true);
-    row1->addWidget(songMetaLbl_);
-
-    row1->addSpacing(8);
-
-    static const QString kViewLabels[2] = {
-        QStringLiteral("瀑布流"),
-        QStringLiteral("整曲五线谱")
-    };
-    for (int i = 0; i < 2; ++i) {
-        auto* vb = new QPushButton(kViewLabels[i], barCard);
-        vb->setProperty("chip", true);
-        vb->setProperty("active", i == static_cast<int>(viewMode_));
-        vb->setCursor(Qt::PointingHandCursor);
-        connect(vb, &QPushButton::clicked, this, [this, i]() {
-            setViewMode(static_cast<PracticeViewMode>(i));
-        });
-        viewBtns_[i] = vb;
-        row1->addWidget(vb);
-    }
-
-    zoomOutBtn_ = new QPushButton(QStringLiteral("字−"), barCard);
-    zoomOutBtn_->setProperty("chip", true);
-    zoomOutBtn_->setToolTip(QStringLiteral("缩小五线谱（也可按住 Ctrl + 滚轮）"));
-    zoomOutBtn_->setCursor(Qt::PointingHandCursor);
-    connect(zoomOutBtn_, &QPushButton::clicked, this, [this]() {
-        if (sheetWidget_) sheetWidget_->setZoomScale(sheetWidget_->zoomScale() - 0.10f);
-    });
-    zoomInBtn_ = new QPushButton(QStringLiteral("字+"), barCard);
-    zoomInBtn_->setProperty("chip", true);
-    zoomInBtn_->setToolTip(QStringLiteral("放大五线谱（也可按住 Ctrl + 滚轮）"));
-    zoomInBtn_->setCursor(Qt::PointingHandCursor);
-    connect(zoomInBtn_, &QPushButton::clicked, this, [this]() {
-        if (sheetWidget_) sheetWidget_->setZoomScale(sheetWidget_->zoomScale() + 0.10f);
-    });
-    row1->addWidget(zoomOutBtn_);
-    row1->addWidget(zoomInBtn_);
-
-    twoPageBtn_ = new QPushButton(QStringLiteral("双页"), barCard);
-    twoPageBtn_->setProperty("chip", true);
-    twoPageBtn_->setProperty("active", true);
-    twoPageBtn_->setToolTip(QStringLiteral("大于 1 页时自动左右双页展开（再点切换为单页居中）"));
-    twoPageBtn_->setCursor(Qt::PointingHandCursor);
-    connect(twoPageBtn_, &QPushButton::clicked, this, [this]() {
-        if (!sheetWidget_) return;
-        bool next = !sheetWidget_->twoPageSpread();
-        sheetWidget_->setTwoPageSpread(next);
-        twoPageBtn_->setProperty("active", next);
-        twoPageBtn_->style()->unpolish(twoPageBtn_);
-        twoPageBtn_->style()->polish(twoPageBtn_);
-    });
-    row1->addWidget(twoPageBtn_);
-
-    pedalTurnBtn_ = new QPushButton(QStringLiteral("踏板翻页"), barCard);
-    pedalTurnBtn_->setProperty("chip", true);
-    pedalTurnBtn_->setProperty("active", false);
-    pedalTurnBtn_->setToolTip(QStringLiteral("开启后，在整曲五线谱自由看谱时轻踩踏板即可免手翻页"));
-    pedalTurnBtn_->setCursor(Qt::PointingHandCursor);
-    connect(pedalTurnBtn_, &QPushButton::clicked, this, [this]() {
-        pedalPageTurn_ = !pedalPageTurn_;
-        pedalTurnBtn_->setProperty("active", pedalPageTurn_);
-        pedalTurnBtn_->style()->unpolish(pedalTurnBtn_);
-        pedalTurnBtn_->style()->polish(pedalTurnBtn_);
-        emit statusNotice(pedalPageTurn_
-            ? QStringLiteral("踏板免手翻页已开启：自由看谱时轻踩一下踏板即可翻到下一页")
-            : QStringLiteral("踏板免手翻页已关闭"));
-    });
-    row1->addWidget(pedalTurnBtn_);
-
-    row1->addStretch(1);
-    progressLbl_ = new QLabel(barCard);
-    progressLbl_->setProperty("muted", true);
-    row1->addWidget(progressLbl_);
-    cardLay->addLayout(row1);
-
-    lessonTipLbl_ = new QLabel(barCard);
+    lessonTipLbl_ = new QLabel(infoStrip);
     lessonTipLbl_->setProperty("muted", true);
-    lessonTipLbl_->setWordWrap(true);
-    cardLay->addWidget(lessonTipLbl_);
+    lessonTipLbl_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    infoLay->addWidget(lessonTipLbl_, 1);
 
-    // Row 2: Transport | Hand Split | Mode Chips | Tempo | A-B Loop
-    auto* row2 = new QHBoxLayout();
-    row2->setSpacing(5);
+    progressLbl_ = new QLabel(infoStrip);
+    progressLbl_->setProperty("sectionTitle", true);
+    infoLay->addWidget(progressLbl_);
 
-    playBtn_ = new QPushButton(QStringLiteral("▶ 开始跟弹"), barCard);
-    playBtn_->setProperty("accent", true);
-    playBtn_->setCursor(Qt::PointingHandCursor);
-    connect(playBtn_, &QPushButton::clicked, this, &WaterfallPage::togglePlayPause);
-    row2->addWidget(playBtn_);
-
-    auto* restartBtn = new QPushButton(QStringLiteral("↺ 重来"), barCard);
-    restartBtn->setCursor(Qt::PointingHandCursor);
-    connect(restartBtn, &QPushButton::clicked, this, &WaterfallPage::restartSong);
-    row2->addWidget(restartBtn);
-    row2->addSpacing(3);
-
-    static const QString kHandLabels[4] = {
-        QStringLiteral("双手"), QStringLiteral("只练右手"),
-        QStringLiteral("只练左手"), QStringLiteral("全曲示范")
-    };
-    for (int i = 0; i < 4; ++i) {
-        auto* hb = new QPushButton(kHandLabels[i], barCard);
-        hb->setProperty("chip", true);
-        hb->setProperty("active", i == 0);
-        hb->setCursor(Qt::PointingHandCursor);
-        connect(hb, &QPushButton::clicked, this, [this, i]() {
-            setHandMode(static_cast<PracticeHandMode>(i));
-        });
-        handBtns_[i] = hb;
-        row2->addWidget(hb);
-    }
-    row2->addSpacing(4);
-
-    auto makeChipToggle = [&](const QString& text, const QString& tip, bool initVal, QPushButton*& outBtn) {
-        outBtn = new QPushButton(text, barCard);
-        outBtn->setProperty("chip", true);
-        outBtn->setProperty("active", initVal);
-        outBtn->setToolTip(tip);
-        outBtn->setCursor(Qt::PointingHandCursor);
-        row2->addWidget(outBtn);
-    };
-    auto setChipActive = [](QPushButton* b, bool on) {
-        if (!b) return;
-        b->setProperty("active", on);
-        b->style()->unpolish(b);
-        b->style()->polish(b);
-    };
-
-    makeChipToggle(QStringLiteral("等待"), QStringLiteral("等待模式：按对目标音符才继续前进"), engine_.waitMode(), waitBtn_);
-    makeChipToggle(QStringLiteral("预备拍"), QStringLiteral("开始前先打 1 小节预备拍倒计时"), engine_.countInEnabled(), countInBtn_);
-    makeChipToggle(QStringLiteral("渐进"), QStringLiteral("A–B 循环达标 (≥90%) 自动提速 +5%"), engine_.autoSpeedTrain(), speedTrainBtn_);
-    makeChipToggle(QStringLiteral("跟速"), QStringLiteral("智能跟速伴奏：伴奏平滑跟随你实际弹奏的速度"), engine_.adaptiveTempoEnabled(), adaptiveBtn_);
-    makeChipToggle(QStringLiteral("指法"), QStringLiteral("在瀑布流音条与五线谱上显示音名和指法"), showBarLabels_, labelBtn_);
-
-    connect(waitBtn_, &QPushButton::clicked, this, [this, setChipActive]() {
-        bool next = !engine_.waitMode();
-        engine_.setWaitMode(next);
-        setChipActive(waitBtn_, next);
-        if (!next && !lastWaitingHints_.empty()) {
-            lastWaitingHints_.clear();
-            emit hintNotesChanged({});
-        }
-    });
-    connect(countInBtn_, &QPushButton::clicked, this, [this, setChipActive]() {
-        bool next = !engine_.countInEnabled();
-        engine_.setCountInEnabled(next);
-        setChipActive(countInBtn_, next);
-    });
-    connect(speedTrainBtn_, &QPushButton::clicked, this, [this, setChipActive]() {
-        bool next = !engine_.autoSpeedTrain();
-        engine_.setAutoSpeedTrain(next);
-        setChipActive(speedTrainBtn_, next);
-        if (next && (engine_.loopA() < 0.0 || engine_.loopB() <= engine_.loopA())) {
-            emit statusNotice(QStringLiteral("渐进提速已开启：请先用右侧「设A / 设B」划定要死磕的小节区间"));
-        }
-    });
-    connect(adaptiveBtn_, &QPushButton::clicked, this, [this, setChipActive]() {
-        bool next = !engine_.adaptiveTempoEnabled();
-        engine_.setAdaptiveTempoEnabled(next);
-        setChipActive(adaptiveBtn_, next);
-        if (next) {
-            setChipActive(waitBtn_, false);
-            emit statusNotice(QStringLiteral("智能跟速伴奏已开启（自动切流畅模式）：伴奏将实时跟随你的实际弹奏速度呼吸！"));
-        }
-        updateControlLabels();
-    });
-    connect(labelBtn_, &QPushButton::clicked, this, [this, setChipActive]() {
-        showBarLabels_ = !showBarLabels_;
-        setChipActive(labelBtn_, showBarLabels_);
-        if (gpuCanvas_) gpuCanvas_->setShowLabels(showBarLabels_);
-        if (cpuCanvas_) cpuCanvas_->setShowLabels(showBarLabels_);
-        if (sheetWidget_) sheetWidget_->setShowLabels(showBarLabels_);
-    });
-
-    row2->addSpacing(4);
-    speedSlider_ = new QSlider(Qt::Horizontal, barCard);
-    speedSlider_->setRange(25, 125);
-    speedSlider_->setSingleStep(5);
-    speedSlider_->setValue(100);
-    speedSlider_->setFixedWidth(82);
-    speedValLbl_ = new QLabel(QStringLiteral("100%"), barCard);
-    speedValLbl_->setFixedWidth(68);
-    connect(speedSlider_, &QSlider::valueChanged, this, [this](int val) {
-        engine_.setSpeedPercent(val);
-        updateControlLabels();
-    });
-    row2->addWidget(speedSlider_);
-    row2->addWidget(speedValLbl_);
-
-    row2->addStretch(1);
-
-    loopABtn_ = new QPushButton(QStringLiteral("设A"), barCard);
-    loopABtn_->setProperty("chip", true);
-    loopABtn_->setCursor(Qt::PointingHandCursor);
-    connect(loopABtn_, &QPushButton::clicked, this, &WaterfallPage::setLoopPointA);
-
-    loopBBtn_ = new QPushButton(QStringLiteral("设B"), barCard);
-    loopBBtn_->setProperty("chip", true);
-    loopBBtn_->setCursor(Qt::PointingHandCursor);
-    connect(loopBBtn_, &QPushButton::clicked, this, &WaterfallPage::setLoopPointB);
-
-    loopClearBtn_ = new QPushButton(QStringLiteral("清循环"), barCard);
-    loopClearBtn_->setProperty("chip", true);
-    loopClearBtn_->setCursor(Qt::PointingHandCursor);
-    connect(loopClearBtn_, &QPushButton::clicked, this, &WaterfallPage::clearLoop);
-
-    row2->addWidget(loopABtn_);
-    row2->addWidget(loopBBtn_);
-    row2->addWidget(loopClearBtn_);
-    cardLay->addLayout(row2);
-
-    ctrlWrapLay->addWidget(barCard);
-    root->addWidget(ctrlWrap);
+    root->addWidget(infoStrip);
 
     auto handleReplay = [this]() {
         restartSong();
         startCountInIfEnabled();
         engine_.setPlaying(true);
-        updateControlLabels();
+        updateInfoStrip();
+        emit practiceStateChanged();
     };
     auto handleNextOrPractice = [this]() {
         if (engine_.handMode() == PracticeHandMode::DemoAuto) {
@@ -286,14 +63,16 @@ void WaterfallPage::buildUi() {
             restartSong();
             startCountInIfEnabled();
             engine_.setPlaying(true);
-            updateControlLabels();
+            updateInfoStrip();
+            emit practiceStateChanged();
             return;
         }
         if (currentSongIndex_ + 1 < static_cast<int>(library_.songs().size())) {
             loadSongByIndex(currentSongIndex_ + 1);
             startCountInIfEnabled();
             engine_.setPlaying(true);
-            updateControlLabels();
+            updateInfoStrip();
+            emit practiceStateChanged();
         }
     };
 
@@ -309,8 +88,8 @@ void WaterfallPage::buildUi() {
     waterfallStack_ = new QStackedWidget(this);
     gpuCanvas_ = new WaterfallGpuCanvas(waterfallStack_);
     cpuCanvas_ = new WaterfallCpuCanvas(waterfallStack_);
-    waterfallStack_->addWidget(gpuCanvas_); // index 0 = GPU
-    waterfallStack_->addWidget(cpuCanvas_); // index 1 = CPU fallback
+    waterfallStack_->addWidget(gpuCanvas_);
+    waterfallStack_->addWidget(cpuCanvas_);
 
     connect(gpuCanvas_, &WaterfallGpuCanvas::seekRequested, this, &WaterfallPage::seekToBeat);
     connect(gpuCanvas_, &WaterfallGpuCanvas::replayRequested, this, handleReplay);
@@ -347,27 +126,15 @@ double WaterfallPage::defaultStartBeatForView() const {
 
 void WaterfallPage::setViewMode(PracticeViewMode mode) {
     viewMode_ = mode;
-    for (int i = 0; i < 2; ++i) {
-        viewBtns_[i]->setProperty("active", i == static_cast<int>(mode));
-        viewBtns_[i]->style()->unpolish(viewBtns_[i]);
-        viewBtns_[i]->style()->polish(viewBtns_[i]);
-    }
     if (mode == PracticeViewMode::WaterfallOnly) {
         sheetWidget_->hide();
         waterfallStack_->show();
-        if (zoomOutBtn_) zoomOutBtn_->hide();
-        if (zoomInBtn_) zoomInBtn_->hide();
-        if (twoPageBtn_) twoPageBtn_->hide();
-        if (pedalTurnBtn_) pedalTurnBtn_->hide();
     } else {
         sheetWidget_->setDisplayMode(SheetDisplayMode::FullScore);
         sheetWidget_->show();
         waterfallStack_->hide();
-        if (zoomOutBtn_) zoomOutBtn_->show();
-        if (zoomInBtn_) zoomInBtn_->show();
-        if (twoPageBtn_) twoPageBtn_->show();
-        if (pedalTurnBtn_) pedalTurnBtn_->show();
     }
+    emit practiceStateChanged();
 }
 
 void WaterfallPage::setTheme(UiTheme theme) {
@@ -409,7 +176,8 @@ void WaterfallPage::restartShortcut() {
     restartSong();
     startCountInIfEnabled();
     engine_.setPlaying(true);
-    updateControlLabels();
+    updateInfoStrip();
+    emit practiceStateChanged();
 }
 
 void WaterfallPage::toggleViewShortcut() {
@@ -434,7 +202,8 @@ void WaterfallPage::pauseAndRelease() {
         lastWaitingHints_.clear();
         emit hintNotesChanged({});
     }
-    updateControlLabels();
+    updateInfoStrip();
+    emit practiceStateChanged();
 }
 
 void WaterfallPage::loadSongByIndex(int index) {
@@ -445,7 +214,8 @@ void WaterfallPage::loadSongByIndex(int index) {
     wrongLiveNotes_.clear();
     timingText_.clear();
     if (sheetWidget_) sheetWidget_->resetScroll();
-    updateControlLabels();
+    updateInfoStrip();
+    emit practiceStateChanged();
 }
 
 void WaterfallPage::loadCustomSong(const SongData& song, bool preferSheetView) {
@@ -471,28 +241,6 @@ bool WaterfallPage::importExternalScoreFile(const QString& filePath) {
     return true;
 }
 
-void WaterfallPage::openCourseDrawer() {
-    pauseAndRelease();
-    CourseDrawerDialog dlg(library_, currentSongIndex_, practiceSummaryText_, theme_, this);
-    if (dlg.exec() == QDialog::Accepted) {
-        loadSongByIndex(dlg.chosenIndex());
-    } else if (dlg.statsRequested()) {
-        emit practiceStatsRequested();
-    }
-}
-
-void WaterfallPage::openImportScoreDialog() {
-    pauseAndRelease();
-    ScoreImportDialog dlg(library_, theme_, this);
-    if (dlg.exec() == QDialog::Accepted && !dlg.firstImportedFilePath().isEmpty()) {
-        importExternalScoreFile(dlg.firstImportedFilePath());
-        if (dlg.importedCount() > 1) {
-            emit statusNotice(QStringLiteral("已批量导入 %1 首曲谱并归档到「我的教材」书架！")
-                                  .arg(dlg.importedCount()));
-        }
-    }
-}
-
 void WaterfallPage::startCountInIfEnabled() {
     if (engine_.startCountInIfEnabled()) {
         emit countInClickRequested(true);
@@ -514,7 +262,8 @@ void WaterfallPage::togglePlayPause() {
     } else {
         emitReleasedNotes(engine_.pause());
     }
-    updateControlLabels();
+    updateInfoStrip();
+    emit practiceStateChanged();
 }
 
 void WaterfallPage::restartSong() {
@@ -525,7 +274,8 @@ void WaterfallPage::restartSong() {
         lastWaitingHints_.clear();
         emit hintNotesChanged({});
     }
-    updateControlLabels();
+    updateInfoStrip();
+    emit practiceStateChanged();
 }
 
 void WaterfallPage::seekToBeat(double beat) {
@@ -534,93 +284,168 @@ void WaterfallPage::seekToBeat(double beat) {
         lastWaitingHints_.clear();
         emit hintNotesChanged({});
     }
-    updateControlLabels();
+    updateInfoStrip();
+    emit practiceStateChanged();
 }
 
 void WaterfallPage::setHandMode(PracticeHandMode mode) {
     emitReleasedNotes(engine_.setHandMode(mode));
-    for (int i = 0; i < 4; ++i) {
-        handBtns_[i]->setProperty("active", i == static_cast<int>(mode));
-        handBtns_[i]->style()->unpolish(handBtns_[i]);
-        handBtns_[i]->style()->polish(handBtns_[i]);
-    }
     if (!lastWaitingHints_.empty()) {
         lastWaitingHints_.clear();
         emit hintNotesChanged({});
     }
-    updateControlLabels();
+    updateInfoStrip();
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::setWaitMode(bool enabled) {
+    engine_.setWaitMode(enabled);
+    if (!enabled && !lastWaitingHints_.empty()) {
+        lastWaitingHints_.clear();
+        emit hintNotesChanged({});
+    }
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::setCountInEnabled(bool enabled) {
+    engine_.setCountInEnabled(enabled);
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::setAutoSpeedTrain(bool enabled) {
+    engine_.setAutoSpeedTrain(enabled);
+    if (enabled && (engine_.loopA() < 0.0 || engine_.loopB() <= engine_.loopA())) {
+        emit statusNotice(QStringLiteral("循环自动提速已开启：请在「练琴设置」中先设好 A–B 循环小节"));
+    }
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::setAdaptiveTempoEnabled(bool enabled) {
+    engine_.setAdaptiveTempoEnabled(enabled);
+    if (enabled) {
+        emit statusNotice(QStringLiteral("智能跟速伴奏已开启（自动切流畅模式）：伴奏将跟随你的实际速度"));
+    }
+    updateInfoStrip();
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::setShowBarLabels(bool enabled) {
+    showBarLabels_ = enabled;
+    if (gpuCanvas_) gpuCanvas_->setShowLabels(enabled);
+    if (cpuCanvas_) cpuCanvas_->setShowLabels(enabled);
+    if (sheetWidget_) sheetWidget_->setShowLabels(enabled);
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::setSpeedPercent(int pct) {
+    engine_.setSpeedPercent(pct);
+    updateInfoStrip();
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::stepSpeedPercent(int deltaPct) {
+    setSpeedPercent(engine_.speedPercent() + deltaPct);
 }
 
 void WaterfallPage::setLoopPointA() {
     int bar = engine_.setLoopPointA();
-    updateControlLabels();
-    emit statusNotice(QStringLiteral("已设循环起点 A: 第 %1 小节").arg(bar));
+    updateInfoStrip();
+    emit practiceStateChanged();
+    emit statusNotice(QStringLiteral("已设循环起点 A：第 %1 小节").arg(bar));
 }
 
 void WaterfallPage::setLoopPointB() {
     auto [barA, barB] = engine_.setLoopPointB();
-    updateControlLabels();
+    updateInfoStrip();
+    emit practiceStateChanged();
     emit statusNotice(QStringLiteral("已开启 A–B 循环：第 %1 → %2 小节").arg(barA).arg(barB));
 }
 
 void WaterfallPage::clearLoop() {
     engine_.clearLoop();
-    updateControlLabels();
+    updateInfoStrip();
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::adjustSheetZoom(float delta) {
+    if (sheetWidget_) {
+        sheetWidget_->setZoomScale(sheetWidget_->zoomScale() + delta);
+    }
+}
+
+void WaterfallPage::setTwoPageSpread(bool enabled) {
+    if (sheetWidget_) sheetWidget_->setTwoPageSpread(enabled);
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::setPedalPageTurn(bool enabled) {
+    pedalPageTurn_ = enabled;
+    emit statusNotice(enabled
+        ? QStringLiteral("踏板免手翻页已开启：自由看谱时轻踩踏板即可翻到下一页")
+        : QStringLiteral("踏板免手翻页已关闭"));
+    emit practiceStateChanged();
+}
+
+PracticeSettingsSnapshot WaterfallPage::practiceSettingsSnapshot() const {
+    PracticeSettingsSnapshot st{};
+    st.handMode = engine_.handMode();
+    st.waitMode = engine_.waitMode();
+    st.countIn = engine_.countInEnabled();
+    st.autoSpeedTrain = engine_.autoSpeedTrain();
+    st.adaptiveTempo = engine_.adaptiveTempoEnabled();
+    st.showBarLabels = showBarLabels_;
+    st.isSheetView = (viewMode_ == PracticeViewMode::FullSheetScore);
+    st.twoPageSpread = sheetWidget_ ? sheetWidget_->twoPageSpread() : true;
+    st.pedalPageTurn = pedalPageTurn_;
+    st.hasLoopA = (engine_.loopA() >= 0.0);
+    st.hasLoopB = (engine_.loopA() >= 0.0 && engine_.loopB() > engine_.loopA());
+    if (st.hasLoopB) {
+        double bb = engine_.barBeats();
+        int aBar = static_cast<int>(std::round(engine_.loopA() / bb)) + 1;
+        int bBar = static_cast<int>(std::round(engine_.loopB() / bb));
+        st.loopStatusText = QStringLiteral("第 %1 → %2 小节").arg(aBar).arg(bBar);
+    } else if (st.hasLoopA) {
+        double bb = engine_.barBeats();
+        int aBar = static_cast<int>(std::round(engine_.loopA() / bb)) + 1;
+        st.loopStatusText = QStringLiteral("起点 A：第 %1 小节").arg(aBar);
+    }
+    return st;
 }
 
 void WaterfallPage::loopSingleMeasure(int measureIdx) {
     emitReleasedNotes(engine_.loopSingleMeasure(measureIdx, defaultStartBeatForView()));
-    if (waitBtn_) {
-        waitBtn_->setProperty("active", true);
-        waitBtn_->style()->unpolish(waitBtn_);
-        waitBtn_->style()->polish(waitBtn_);
-    }
     startCountInIfEnabled();
     engine_.setPlaying(true);
-    updateControlLabels();
+    updateInfoStrip();
+    emit practiceStateChanged();
     emit statusNotice(QStringLiteral("已锁定难点：第 %1 小节 A–B 循环死磕（等待模式已开启）").arg(measureIdx + 1));
 }
 
-void WaterfallPage::updateControlLabels() {
+void WaterfallPage::updateInfoStrip() {
     const auto& song = engine_.song();
     auto prog = library_.getProgress(song.id);
-    QString fullTitle = QString::fromStdWString(song.title) + " " + waterfallStarsText(prog.stars);
-    QFontMetrics fm(songTitleLbl_->font());
-    songTitleLbl_->setText(fm.elidedText(fullTitle, Qt::ElideRight, 272));
-    songTitleLbl_->setToolTip(fullTitle);
-
-    int effBpm = engine_.effectiveBpm();
     QString keyBadge;
     if (song.keyFifths > 0) keyBadge = QStringLiteral(" · %1♯").arg(song.keyFifths);
     else if (song.keyFifths < 0) keyBadge = QStringLiteral(" · %1♭").arg(-song.keyFifths);
-    songMetaLbl_->setText(QStringLiteral("%1/%2 拍%3 · %4 BPM")
-                              .arg(song.beatsPerBar).arg(song.beatUnit)
-                              .arg(keyBadge).arg(song.defaultBpm));
-    lessonTipLbl_->setText(QString::fromStdWString(song.lessonTip));
-    speedValLbl_->setText(engine_.adaptiveTempoEnabled()
-        ? QStringLiteral("跟速 %1").arg(effBpm)
-        : QString("%1%·%2").arg(engine_.speedPercent()).arg(effBpm));
 
-    playBtn_->setText(engine_.isPlaying()
-                          ? QStringLiteral("⏸ 暂停")
-                          : (engine_.handMode() == PracticeHandMode::DemoAuto
-                                 ? QStringLiteral("▶ 播放示范")
-                                 : QStringLiteral("▶ 开始跟弹")));
+    QString fullTitle = QString::fromStdWString(song.title) + " " + waterfallStarsText(prog.stars) +
+                        QStringLiteral("  ·  %1/%2 拍%3").arg(song.beatsPerBar).arg(song.beatUnit).arg(keyBadge);
+    songTitleLbl_->setText(fullTitle);
+    songTitleLbl_->setToolTip(fullTitle);
+
+    QString tip = QString::fromStdWString(song.lessonTip);
+    lessonTipLbl_->setText(tip);
+    lessonTipLbl_->setToolTip(tip);
 
     double bb = engine_.barBeats();
     int curBar = std::max(1, static_cast<int>(std::floor(std::max(0.0, engine_.currentBeat()) / bb)) + 1);
     int totBar = std::max(1, static_cast<int>(std::ceil(song.totalBeats / bb)));
     if (engine_.handMode() == PracticeHandMode::DemoAuto) {
-        progressLbl_->setText(QStringLiteral("第 %1/%2 小节 · 示范模式").arg(curBar).arg(totBar));
+        progressLbl_->setText(QStringLiteral("第 %1/%2 小节 · 示范").arg(curBar).arg(totBar));
     } else {
         progressLbl_->setText(QStringLiteral("第 %1/%2 小节 · 命中 %3%")
                                   .arg(curBar).arg(totBar).arg(engine_.liveAccuracyPct()));
     }
-
-    loopABtn_->setProperty("active", engine_.loopA() >= 0.0);
-    loopBBtn_->setProperty("active", engine_.loopB() > engine_.loopA() && engine_.loopA() >= 0.0);
-    loopABtn_->style()->unpolish(loopABtn_); loopABtn_->style()->polish(loopABtn_);
-    loopBBtn_->style()->unpolish(loopBBtn_); loopBBtn_->style()->polish(loopBBtn_);
 }
 
 void WaterfallPage::onKeyStatesUpdated(const std::array<KeyVisualState, 128>& keys, float dt, bool sustainPedal) {
@@ -679,10 +504,8 @@ void WaterfallPage::onKeyStatesUpdated(const std::array<KeyVisualState, 128>& ke
         timingState_ = tickRes.timingState;
         timingClearTimer_ = 1.15f;
     }
-    if (tickRes.speedChangedThisTick) {
-        speedSlider_->blockSignals(true);
-        speedSlider_->setValue(engine_.speedPercent());
-        speedSlider_->blockSignals(false);
+    if (tickRes.speedChangedThisTick || tickRes.completedThisTick) {
+        emit practiceStateChanged();
     }
     if (!tickRes.noticeMessage.empty()) {
         emit statusNotice(QString::fromStdWString(tickRes.noticeMessage), tickRes.noticeIsWarning);
@@ -691,7 +514,7 @@ void WaterfallPage::onKeyStatesUpdated(const std::array<KeyVisualState, 128>& ke
         library_.recordCompletion(engine_.song().id, tickRes.completedAccuracyPct);
     }
     if (wasPlaying || tickRes.completedThisTick) {
-        updateControlLabels();
+        updateInfoStrip();
     }
 
     if (tickRes.waitingHints != lastWaitingHints_) {

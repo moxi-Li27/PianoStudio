@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "overlay_drawer.h"
 #include "toast_banner.h"
 
 #include <QDragEnterEvent>
@@ -183,17 +184,11 @@ void PianoMainWindow::setPcKeyPlayEnabled(bool enabled, bool announce) {
     if (!enabled) releaseAllPcKeys();
     pcKeyPlayEnabled_ = enabled;
     if (pianoWidget_) pianoWidget_->setPcKeyMap(pcKeyPlayEnabled_, pcKeyBaseMidi_, pcKeyLayout_);
-    if (pcKeyBtn_) {
-        pcKeyBtn_->setText(pcKeyPlayEnabled_ ? QStringLiteral("键弹 开 ▾") : QStringLiteral("键弹 ▾"));
-        pcKeyBtn_->setProperty("accent", pcKeyPlayEnabled_);
-        pcKeyBtn_->style()->unpolish(pcKeyBtn_);
-        pcKeyBtn_->style()->polish(pcKeyBtn_);
-    }
     if (announce) {
         if (pcKeyPlayEnabled_) {
             setPcKeyLayout(pcKeyLayout_, true);
         } else {
-            showNotice(QStringLiteral("电脑键盘弹琴已关闭（恢复课程页 R / V 快捷键）"));
+            showNotice(QStringLiteral("电脑键盘弹琴已关闭"));
         }
     }
 }
@@ -215,6 +210,10 @@ void PianoMainWindow::resizeEvent(QResizeEvent* event) {
     if (toastBanner_ && toastBanner_->isVisible()) {
         toastBanner_->reposition();
     }
+    if (overlayDrawer_ && overlayDrawer_->isVisible()) {
+        overlayDrawer_->syncToParent();
+    }
+    repositionFreePlayChordPill();
 }
 
 void PianoMainWindow::keyPressEvent(QKeyEvent* event) {
@@ -272,19 +271,19 @@ void PianoMainWindow::keyPressEvent(QKeyEvent* event) {
         toggleFullscreenMode();
     } else if (event->key() == Qt::Key_Escape && isFullScreen()) {
         toggleFullscreenMode();
-    } else if (event->key() == Qt::Key_PageDown && activeTab_ == 2 && waterfallPage_) {
+    } else if (event->key() == Qt::Key_PageDown && activeTab_ == 1 && waterfallPage_) {
         waterfallPage_->scrollSheetPages(1);
-    } else if (event->key() == Qt::Key_PageUp && activeTab_ == 2 && waterfallPage_) {
+    } else if (event->key() == Qt::Key_PageUp && activeTab_ == 1 && waterfallPage_) {
         waterfallPage_->scrollSheetPages(-1);
-    } else if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && activeTab_ == 2 && waterfallPage_) {
+    } else if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && activeTab_ == 1 && waterfallPage_) {
         waterfallPage_->togglePlayShortcut();
-    } else if (event->key() == Qt::Key_R && !(event->modifiers() & Qt::ControlModifier) && activeTab_ == 2 && waterfallPage_) {
+    } else if (event->key() == Qt::Key_R && !(event->modifiers() & Qt::ControlModifier) && activeTab_ == 1 && waterfallPage_) {
         waterfallPage_->restartShortcut();
-    } else if (event->key() == Qt::Key_V && activeTab_ == 2 && waterfallPage_) {
+    } else if (event->key() == Qt::Key_V && activeTab_ == 1 && waterfallPage_) {
         waterfallPage_->toggleViewShortcut();
-    } else if (event->key() == Qt::Key_Left && activeTab_ == 2 && waterfallPage_) {
+    } else if (event->key() == Qt::Key_Left && activeTab_ == 1 && waterfallPage_) {
         waterfallPage_->nudgeMeasures(-1);
-    } else if (event->key() == Qt::Key_Right && activeTab_ == 2 && waterfallPage_) {
+    } else if (event->key() == Qt::Key_Right && activeTab_ == 1 && waterfallPage_) {
         waterfallPage_->nudgeMeasures(1);
     } else if (event->key() == Qt::Key_Space) {
         auto st = audio_.getMetronomeState();
@@ -349,7 +348,7 @@ void PianoMainWindow::dropEvent(QDropEvent* event) {
                    local.endsWith(".xml", Qt::CaseInsensitive) ||
                    local.endsWith(".mxl", Qt::CaseInsensitive)) {
             if (waterfallPage_ && waterfallPage_->importExternalScoreFile(local)) {
-                switchTab(2);
+                switchTab(1);
             }
             break;
         }

@@ -116,9 +116,17 @@ if(PIANOSTUDIO_BUILD_APP)
         src/qt/recordings_dialog.cpp
         src/qt/practice_stats_dialog.h
         src/qt/practice_stats_dialog.cpp
+        src/qt/overlay_drawer.h
+        src/qt/overlay_drawer.cpp
+        src/qt/song_library_drawer.h
+        src/qt/song_library_drawer.cpp
+        src/qt/practice_settings_popover.h
+        src/qt/practice_settings_popover.cpp
+        src/qt/wizard/connect_piano_wizard.h
+        src/qt/wizard/connect_piano_wizard.cpp
+        src/qt/wizard/audio_troubleshooter_dialog.h
+        src/qt/wizard/audio_troubleshooter_dialog.cpp
         src/qt/waterfall_scene.h
-        src/qt/course_drawer_dialog.h
-        src/qt/course_drawer_dialog.cpp
         src/qt/waterfall_cpu_canvas.h
         src/qt/waterfall_cpu_canvas.cpp
         src/qt/waterfall_gpu_canvas.h

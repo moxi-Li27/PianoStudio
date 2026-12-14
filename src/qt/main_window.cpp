@@ -1,4 +1,7 @@
 #include "main_window.h"
+#include "overlay_drawer.h"
+#include "practice_settings_popover.h"
+#include "song_library_drawer.h"
 #include "toast_banner.h"
 #include "toggle_switch.h"
 #include "velocity_meter_widget.h"
@@ -12,6 +15,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QScreen>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QTimer>
@@ -32,33 +36,38 @@ QString formatMMSS(double sec) {
     return QString("%1:%2").arg(t / 60, 2, 10, QChar('0')).arg(t % 60, 2, 10, QChar('0'));
 }
 
-QString truncateQ(const QString& s, int maxLen) {
-    if (s.size() <= maxLen) return s;
-    return s.left(maxLen - 1) + QStringLiteral("…");
-}
-
 } // namespace
 
 // ============================================================================
-// PianoMainWindow
+// PianoMainWindow (Phase 2A Minimalist Skeleton + Overlay Drawers + Wizard)
 // ============================================================================
 PianoMainWindow::PianoMainWindow(QWidget* parent)
     : QMainWindow(parent), audio_(&synth_) {
     setWindowTitle(QStringLiteral("PianoStudio — 专业低延迟钢琴工作台"));
-    resize(1380, 840);
-    setMinimumSize(1020, 600);
+    resize(1280, 780);
+    setMinimumSize(1024, 600);
     setAcceptDrops(true);
 
     buildUi();
     applyTheme(UiTheme::ObsidianDark);
     setupEngines();
     loadUserSettings();
+    updateTopBarForMode();
+    updatePracticeControlsUi();
+    updateTopStatusButtons();
 
     lastTickSec_ = MidiInputManager::nowSeconds();
     uiTimer_ = new QTimer(this);
-    uiTimer_->setInterval(16); // ~60fps smooth visual refresh
+    uiTimer_->setInterval(16);
     connect(uiTimer_, &QTimer::timeout, this, &PianoMainWindow::onUiTick);
     uiTimer_->start();
+
+    // First-run 3-step wizard trigger: ONLY when wizardCompleted=false AND no MIDI device connected
+    QTimer::singleShot(350, this, [this]() {
+        if (!wizardCompleted_ && !midi_.isConnected()) {
+            openConnectPianoWizard(true);
+        }
+    });
 }
 
 PianoMainWindow::~PianoMainWindow() {
@@ -107,16 +116,13 @@ void PianoMainWindow::setupEngines() {
     midi_.openPreferredOutput();
 
     if (!audio_.start(AudioDriverMode::WasapiShared)) {
-        showNotice(QStringLiteral("音频启动提示: ") + QString::fromStdWString(audio_.statusText()), true);
+        showNotice(QStringLiteral("发声通道未就绪，请点右上角「连接钢琴 ▾ → 没声音？一键排查」"), true);
     }
 
-    if (audio_.setSoundSourceMode(SoundSourceMode::PianoUsbAudio)) {
-        showNotice(QStringLiteral("已直连电钢原声: ") + QString::fromStdWString(audio_.rolandCaptureDeviceName()));
-    } else if (midiOk) {
-        showNotice(QStringLiteral("已连接 MIDI 键盘: ") + QString::fromStdWString(midi_.currentDeviceName()));
+    if (midiOk) {
+        showNotice(QStringLiteral("已连接钢琴：%1").arg(QString::fromStdWString(midi_.currentDeviceName())));
     } else {
         setPcKeyPlayEnabled(true, false);
-        showNotice(QStringLiteral("未检测到电钢 MIDI，已开启「电脑键盘弹琴」(Z–M / A–J / Q–U，点顶栏「键弹 ▾」可切换 3 套方案或关闭)"));
     }
     updateTopStatusButtons();
 }
@@ -137,22 +143,93 @@ void PianoMainWindow::buildUi() {
     songLibrary_.reload((projectDir + "/songs").toStdWString(),
                         (projectDir + "/lesson_progress.txt").toStdWString());
 
+    // 3 Pure Modes in Main Stage: 0 = 自由弹, 1 = 练曲, 2 = 识谱练耳
     stageStack_ = new QStackedWidget(root);
-    stageStack_->addWidget(buildFreePlayPage());
-
-    sightReadingPage_ = new SightReadingPage(root);
-    stageStack_->addWidget(sightReadingPage_);
+    freePlayPage_ = buildFreePlayPage();
+    stageStack_->addWidget(freePlayPage_);
 
     waterfallPage_ = new WaterfallPage(songLibrary_, root);
     stageStack_->addWidget(waterfallPage_);
 
-    theoryGuidePage_ = new TheoryGuidePage(root);
-    stageStack_->addWidget(theoryGuidePage_);
+    sightReadingPage_ = new SightReadingPage(root);
+    stageStack_->addWidget(sightReadingPage_);
     vbox->addWidget(stageStack_, 1);
 
+    // Bottom keyboard collapse handle + 88-key keyboard
+    vbox->addWidget(buildKeyboardHandleBar());
     pianoWidget_ = new PianoKeyboardWidget(root);
+    vbox->addWidget(pianoWidget_);
+
+    // Overlay Drawers & Popovers (zero layout footprint on main stage!)
+    overlayDrawer_ = new OverlayDrawer(this);
+    songLibraryDrawer_ = new SongLibraryDrawer(songLibrary_, this);
+    songLibraryDrawer_->hide();
+    connect(songLibraryDrawer_, &SongLibraryDrawer::songSelected, this, [this](int idx) {
+        if (waterfallPage_) waterfallPage_->loadSongByIndex(idx);
+        overlayDrawer_->closeDrawer();
+        switchTab(1);
+    });
+    connect(songLibraryDrawer_, &SongLibraryDrawer::importScoreRequested, this, [this]() {
+        overlayDrawer_->closeDrawer();
+        openQuickScoreImport();
+    });
+    connect(songLibraryDrawer_, &SongLibraryDrawer::practiceStatsRequested, this, [this]() {
+        overlayDrawer_->closeDrawer();
+        openPracticeStats();
+    });
+
+    theoryGuidePage_ = new TheoryGuidePage(this);
+    theoryGuidePage_->hide();
+
+    practicePopover_ = new PracticeSettingsPopover(this);
+    connect(practicePopover_, &PracticeSettingsPopover::handModeChosen, this, [this](PracticeHandMode m) {
+        if (waterfallPage_) waterfallPage_->setHandMode(m);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::restartRequested, this, [this]() {
+        if (waterfallPage_) waterfallPage_->restartSong();
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::waitModeToggled, this, [this](bool on) {
+        if (waterfallPage_) waterfallPage_->setWaitMode(on);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::countInToggled, this, [this](bool on) {
+        if (waterfallPage_) waterfallPage_->setCountInEnabled(on);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::autoSpeedTrainToggled, this, [this](bool on) {
+        if (waterfallPage_) waterfallPage_->setAutoSpeedTrain(on);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::adaptiveTempoToggled, this, [this](bool on) {
+        if (waterfallPage_) waterfallPage_->setAdaptiveTempoEnabled(on);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::showLabelsToggled, this, [this](bool on) {
+        if (waterfallPage_) waterfallPage_->setShowBarLabels(on);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::loopARequested, this, [this]() {
+        if (waterfallPage_) waterfallPage_->setLoopPointA();
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::loopBRequested, this, [this]() {
+        if (waterfallPage_) waterfallPage_->setLoopPointB();
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::clearLoopRequested, this, [this]() {
+        if (waterfallPage_) waterfallPage_->clearLoop();
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::zoomOutRequested, this, [this]() {
+        if (waterfallPage_) waterfallPage_->adjustSheetZoom(-0.10f);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::zoomInRequested, this, [this]() {
+        if (waterfallPage_) waterfallPage_->adjustSheetZoom(+0.10f);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::twoPageToggled, this, [this](bool on) {
+        if (waterfallPage_) waterfallPage_->setTwoPageSpread(on);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::pedalPageTurnToggled, this, [this](bool on) {
+        if (waterfallPage_) waterfallPage_->setPedalPageTurn(on);
+    });
+
+    freeAssistPopover_ = buildFreePlayAssistPopover();
+
+    // Wire cross-module signals
     connect(sightReadingPage_, &SightReadingPage::hintNotesChanged, this, [this](const std::vector<int>& notes) {
-        if (pianoWidget_ && activeTab_ == 1) pianoWidget_->setHintNotes(notes);
+        if (pianoWidget_ && activeTab_ == 2) pianoWidget_->setHintNotes(notes);
     });
     connect(sightReadingPage_, &SightReadingPage::audioDemoRequested, this, &PianoMainWindow::playDemoSequence);
     connect(sightReadingPage_, &SightReadingPage::rhythmClickRequested, this, [this](bool accented) {
@@ -161,8 +238,9 @@ void PianoMainWindow::buildUi() {
     connect(sightReadingPage_, &SightReadingPage::noteMistakeRecorded, this, [this](int midi) {
         if (midi >= 21 && midi <= 108) noteErrorCounts_[midi]++;
     });
+
     connect(waterfallPage_, &WaterfallPage::hintNotesChanged, this, [this](const std::vector<int>& notes) {
-        if (pianoWidget_ && activeTab_ == 2) pianoWidget_->setHintNotes(notes);
+        if (pianoWidget_ && activeTab_ == 1) pianoWidget_->setHintNotes(notes);
     });
     connect(waterfallPage_, &WaterfallPage::autoNoteOn, this, [this](int note, int vel) {
         if (audio_.soundSourceMode() != SoundSourceMode::PcSynth && midi_.isOutputConnected()) {
@@ -184,6 +262,8 @@ void PianoMainWindow::buildUi() {
         if (midi >= 21 && midi <= 108) noteErrorCounts_[midi]++;
     });
     connect(waterfallPage_, &WaterfallPage::practiceStatsRequested, this, &PianoMainWindow::openPracticeStats);
+    connect(waterfallPage_, &WaterfallPage::practiceStateChanged, this, &PianoMainWindow::updatePracticeControlsUi);
+
     connect(theoryGuidePage_, &TheoryGuidePage::demoSequenceRequested, this, &PianoMainWindow::playDemoSequence);
     connect(theoryGuidePage_, &TheoryGuidePage::scaleHighlightRequested, this, [this](int scaleIdx) {
         selectScaleHelper(scaleIdx, true);
@@ -194,9 +274,9 @@ void PianoMainWindow::buildUi() {
         audio_.setMetronomeBpm(bpm);
         audio_.setMetronomeEnabled(true);
         updateTopStatusButtons();
-        showNotice(QStringLiteral("已开启 %1/%2 拍节拍器试听（%3 BPM，按空格可随时启停）")
-                       .arg(bpb).arg(unit).arg(bpm));
+        showNotice(QStringLiteral("已开启 %1/%2 拍节拍器试听（速度 %3）").arg(bpb).arg(unit).arg(bpm));
     });
+
     connect(pianoWidget_, &PianoKeyboardWidget::keyPressedByMouse, this, [this](int note, int vel) {
         if (audio_.soundSourceMode() != SoundSourceMode::PcSynth && midi_.isOutputConnected()) {
             midi_.sendShortMidiOut(0x90, static_cast<uint8_t>(note), static_cast<uint8_t>(vel));
@@ -209,214 +289,320 @@ void PianoMainWindow::buildUi() {
         }
         midi_.injectNote(static_cast<uint8_t>(note), 0, false);
     });
-    vbox->addWidget(pianoWidget_);
+
     toastBanner_ = new ToastBanner(this);
 }
 
 QWidget* PianoMainWindow::buildTopHeaderBar() {
     auto* bar = new QWidget(this);
     bar->setObjectName("TopHeaderBar");
-    bar->setFixedHeight(54);
+    bar->setFixedHeight(42);
 
     auto* hbox = new QHBoxLayout(bar);
-    hbox->setContentsMargins(14, 0, 12, 0);
-    hbox->setSpacing(5);
+    hbox->setContentsMargins(12, 0, 12, 0);
+    hbox->setSpacing(6);
 
-    auto* brand = new QLabel(QStringLiteral("PianoStudio"), bar);
-    brand->setObjectName("BrandTitle");
-    hbox->addWidget(brand);
-    hbox->addSpacing(6);
+    // ---- LEFT ZONE: 选曲 + 3 模式分段切换 (自由弹 | 练曲 | 识谱练耳) ----
+    songDrawerBtn_ = new QPushButton(QStringLiteral("选曲"), bar);
+    songDrawerBtn_->setFocusPolicy(Qt::NoFocus);
+    songDrawerBtn_->setCursor(Qt::PointingHandCursor);
+    songDrawerBtn_->setToolTip(QStringLiteral("打开曲库与导入乐谱抽屉"));
+    connect(songDrawerBtn_, &QPushButton::clicked, this, &PianoMainWindow::openSongLibraryDrawer);
+    hbox->addWidget(songDrawerBtn_);
 
-    const QString tabNames[4] = {
-        QStringLiteral("自由弹奏"), QStringLiteral("识谱练耳"),
-        QStringLiteral("课程练曲"), QStringLiteral("乐理速查")
+    auto* modeSeg = new QFrame(bar);
+    modeSeg->setObjectName("ModeSegment");
+    auto* modeLay = new QHBoxLayout(modeSeg);
+    modeLay->setContentsMargins(2, 2, 2, 2);
+    modeLay->setSpacing(2);
+    static const QString kModes[3] = {
+        QStringLiteral("自由弹"),
+        QStringLiteral("练曲"),
+        QStringLiteral("识谱练耳")
     };
-    for (int i = 0; i < 4; ++i) {
-        auto* btn = new QPushButton(tabNames[i], bar);
-        btn->setProperty("navTab", true);
+    for (int i = 0; i < 3; ++i) {
+        auto* btn = new QPushButton(kModes[i], modeSeg);
+        btn->setProperty("seg", true);
         btn->setProperty("active", i == 0);
-        btn->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        btn->setFocusPolicy(Qt::NoFocus);
         btn->setCursor(Qt::PointingHandCursor);
         connect(btn, &QPushButton::clicked, this, [this, i]() { switchTab(i); });
-        navBtns_[i] = btn;
-        hbox->addWidget(btn);
+        modeBtns_[i] = btn;
+        modeLay->addWidget(btn);
     }
+    hbox->addWidget(modeSeg);
 
     hbox->addStretch(1);
 
-    // Transport: Record / Playback / Recordings Library (includes Save .mid & Review!)
+    // ---- CENTER ZONE: Mode-Dynamic Transport & Controls ----
+    playPracticeBtn_ = new QPushButton(QStringLiteral("▶ 播放"), bar);
+    playPracticeBtn_->setProperty("accent", true);
+    playPracticeBtn_->setFocusPolicy(Qt::NoFocus);
+    playPracticeBtn_->setCursor(Qt::PointingHandCursor);
+    connect(playPracticeBtn_, &QPushButton::clicked, this, [this]() {
+        if (waterfallPage_) waterfallPage_->togglePlayPause();
+    });
+    hbox->addWidget(playPracticeBtn_);
+
     recBtn_ = new QPushButton(QStringLiteral("● 录音"), bar);
+    recBtn_->setFocusPolicy(Qt::NoFocus);
     recBtn_->setCursor(Qt::PointingHandCursor);
+    recBtn_->setToolTip(QStringLiteral("开始 / 停止录音（录音库与复盘请在右上角设置菜单打开）"));
     connect(recBtn_, &QPushButton::clicked, this, [this]() {
         if (recorder_.isRecording()) {
             recorder_.stopRecording();
-            showNotice(QStringLiteral("录音完成，点「▶ 回放」试听或「录音库 ▾」保存与看谱复盘"));
+            showNotice(QStringLiteral("录音完成！可在右上角「⚙ → 录音库与复盘」回放或看谱复盘"));
         } else {
             recorder_.startRecording();
-            showNotice(QStringLiteral("开始录音，直接弹奏即可…"));
+            showNotice(QStringLiteral("正在录音，直接弹奏即可…"));
         }
         updateTopStatusButtons();
     });
-
-    playRecBtn_ = new QPushButton(QStringLiteral("▶ 回放"), bar);
-    playRecBtn_->setCursor(Qt::PointingHandCursor);
-    connect(playRecBtn_, &QPushButton::clicked, this, [this]() {
-        if (recorder_.isPlaying()) {
-            recorder_.stopPlayback();
-        } else if (!recorder_.startPlayback()) {
-            showNotice(QStringLiteral("暂无录音内容，请先点击「● 录音」或从「录音库 ▾」选历史录音"), true);
-        }
-        updateTopStatusButtons();
-    });
-
-    auto* recLibBtn = new QPushButton(QStringLiteral("录音库 ▾"), bar);
-    recLibBtn->setToolTip(QStringLiteral("打开录音库：保存 .mid、回放历史录音、或一键转入五线谱/瀑布流复盘"));
-    recLibBtn->setCursor(Qt::PointingHandCursor);
-    connect(recLibBtn, &QPushButton::clicked, this, &PianoMainWindow::openRecordingsLibrary);
-
     hbox->addWidget(recBtn_);
-    hbox->addWidget(playRecBtn_);
-    hbox->addWidget(recLibBtn);
 
-    // Quick Drag-and-Drop Score Import Button
-    auto* quickImportBtn = new QPushButton(QStringLiteral("＋ 导谱"), bar);
-    quickImportBtn->setToolTip(QStringLiteral("打开拖拽导入框，拖入 .mid / .musicxml / .mxl 或整套教材文件夹"));
-    quickImportBtn->setCursor(Qt::PointingHandCursor);
-    connect(quickImportBtn, &QPushButton::clicked, this, &PianoMainWindow::openQuickScoreImport);
-    hbox->addWidget(quickImportBtn);
-    hbox->addSpacing(4);
+    // Compact Speed Stepper Capsule: − 100% +
+    speedCapsule_ = new QFrame(bar);
+    speedCapsule_->setObjectName("SpeedCapsule");
+    auto* spdLay = new QHBoxLayout(speedCapsule_);
+    spdLay->setContentsMargins(2, 2, 2, 2);
+    spdLay->setSpacing(1);
 
-    // Pianoteq 9-style Minimalist Metronome Cluster
-    metroToggleBtn_ = new QPushButton(QStringLiteral("节拍"), bar);
+    speedMinusBtn_ = new QPushButton(QStringLiteral("−"), speedCapsule_);
+    speedMinusBtn_->setProperty("seg", true);
+    speedMinusBtn_->setFixedWidth(24);
+    speedMinusBtn_->setFocusPolicy(Qt::NoFocus);
+    speedMinusBtn_->setCursor(Qt::PointingHandCursor);
+    speedMinusBtn_->setToolTip(QStringLiteral("放慢 5%"));
+    connect(speedMinusBtn_, &QPushButton::clicked, this, [this]() {
+        if (waterfallPage_) waterfallPage_->stepSpeedPercent(-5);
+    });
+
+    speedValueBtn_ = new QPushButton(QStringLiteral("100%"), speedCapsule_);
+    speedValueBtn_->setProperty("seg", true);
+    speedValueBtn_->setFixedWidth(52);
+    speedValueBtn_->setFocusPolicy(Qt::NoFocus);
+    speedValueBtn_->setCursor(Qt::PointingHandCursor);
+    speedValueBtn_->setToolTip(QStringLiteral("点击恢复 100% 原速"));
+    connect(speedValueBtn_, &QPushButton::clicked, this, [this]() {
+        if (waterfallPage_) waterfallPage_->setSpeedPercent(100);
+    });
+
+    speedPlusBtn_ = new QPushButton(QStringLiteral("+"), speedCapsule_);
+    speedPlusBtn_->setProperty("seg", true);
+    speedPlusBtn_->setFixedWidth(24);
+    speedPlusBtn_->setFocusPolicy(Qt::NoFocus);
+    speedPlusBtn_->setCursor(Qt::PointingHandCursor);
+    speedPlusBtn_->setToolTip(QStringLiteral("加快 5%"));
+    connect(speedPlusBtn_, &QPushButton::clicked, this, [this]() {
+        if (waterfallPage_) waterfallPage_->stepSpeedPercent(+5);
+    });
+
+    spdLay->addWidget(speedMinusBtn_);
+    spdLay->addWidget(speedValueBtn_);
+    spdLay->addWidget(speedPlusBtn_);
+    hbox->addWidget(speedCapsule_);
+
+    // Compact Metronome Capsule: [节拍] [90▾]
+    metroCapsule_ = new QFrame(bar);
+    metroCapsule_->setObjectName("MetroCapsule");
+    auto* mLay = new QHBoxLayout(metroCapsule_);
+    mLay->setContentsMargins(2, 2, 2, 2);
+    mLay->setSpacing(1);
+
+    metroToggleBtn_ = new QPushButton(QStringLiteral("节拍"), metroCapsule_);
+    metroToggleBtn_->setProperty("seg", true);
+    metroToggleBtn_->setFocusPolicy(Qt::NoFocus);
     metroToggleBtn_->setCursor(Qt::PointingHandCursor);
-    metroToggleBtn_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(metroToggleBtn_, &QPushButton::clicked, this, [this]() {
         auto st = audio_.getMetronomeState();
         audio_.setMetronomeEnabled(!st.enabled);
         updateTopStatusButtons();
     });
-    connect(metroToggleBtn_, &QWidget::customContextMenuRequested, this, [this](const QPoint& p) {
-        showMetronomeMenu(metroToggleBtn_->mapToGlobal(p));
-    });
 
-    metroMenuBtn_ = new QPushButton(QStringLiteral("90·4/4 ▾"), bar);
+    metroMenuBtn_ = new QPushButton(QStringLiteral("90 ▾"), metroCapsule_);
+    metroMenuBtn_->setProperty("seg", true);
+    metroMenuBtn_->setFocusPolicy(Qt::NoFocus);
     metroMenuBtn_->setCursor(Qt::PointingHandCursor);
+    metroMenuBtn_->setToolTip(QStringLiteral("调节节拍器速度、拍号、音量与音色"));
     connect(metroMenuBtn_, &QPushButton::clicked, this, [this]() {
         showMetronomeMenu(metroMenuBtn_->mapToGlobal(QPoint(0, metroMenuBtn_->height() + 4)));
     });
 
-    hbox->addWidget(metroToggleBtn_);
-    hbox->addWidget(metroMenuBtn_);
-    hbox->addSpacing(4);
+    mLay->addWidget(metroToggleBtn_);
+    mLay->addWidget(metroMenuBtn_);
+    hbox->addWidget(metroCapsule_);
 
-    // Compact Audio/MIDI Status Pill -> Opens Clean Audio Settings Dialog
-    audioStatusBtn_ = new QPushButton(QStringLiteral("音频设置 ▾"), bar);
-    audioStatusBtn_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    audioStatusBtn_->setCursor(Qt::PointingHandCursor);
-    connect(audioStatusBtn_, &QPushButton::clicked, this, &PianoMainWindow::openAudioSettings);
-    hbox->addWidget(audioStatusBtn_);
+    practiceSettingsBtn_ = new QPushButton(QStringLiteral("练琴设置 ▾"), bar);
+    practiceSettingsBtn_->setFocusPolicy(Qt::NoFocus);
+    practiceSettingsBtn_->setCursor(Qt::PointingHandCursor);
+    connect(practiceSettingsBtn_, &QPushButton::clicked, this, &PianoMainWindow::showPracticeSettingsPopover);
+    hbox->addWidget(practiceSettingsBtn_);
 
-    // PC Keyboard Virtual Piano Mode Dropdown (3 classic layouts + quick toggle)
-    pcKeyBtn_ = new QPushButton(QStringLiteral("键弹 ▾"), bar);
-    pcKeyBtn_->setFocusPolicy(Qt::NoFocus);
-    pcKeyBtn_->setToolTip(QStringLiteral("电脑键盘模拟弹琴：点击切换开关或选择 3 套经典键位方案（三排 21 键 / AutoPiano 61 键 / DAW 仿真排）"));
-    pcKeyBtn_->setCursor(Qt::PointingHandCursor);
-    connect(pcKeyBtn_, &QPushButton::clicked, this, [this]() {
-        showPcKeyMenu(pcKeyBtn_->mapToGlobal(QPoint(0, pcKeyBtn_->height() + 4)));
+    freeAssistBtn_ = new QPushButton(QStringLiteral("辅助 ▾"), bar);
+    freeAssistBtn_->setFocusPolicy(Qt::NoFocus);
+    freeAssistBtn_->setCursor(Qt::PointingHandCursor);
+    freeAssistBtn_->setToolTip(QStringLiteral("音阶高亮、力度均衡表与琴键显示开关"));
+    connect(freeAssistBtn_, &QPushButton::clicked, this, &PianoMainWindow::showFreePlayAssistPopover);
+    hbox->addWidget(freeAssistBtn_);
+
+    hbox->addStretch(1);
+
+    // ---- RIGHT ZONE: [五线谱|瀑布流] + 连接钢琴 + 外观 + 全屏 + 设置⚙ ----
+    viewSegment_ = new QFrame(bar);
+    viewSegment_->setObjectName("ViewSegment");
+    auto* vLay = new QHBoxLayout(viewSegment_);
+    vLay->setContentsMargins(2, 2, 2, 2);
+    vLay->setSpacing(2);
+
+    viewSheetBtn_ = new QPushButton(QStringLiteral("五线谱"), viewSegment_);
+    viewSheetBtn_->setProperty("seg", true);
+    viewSheetBtn_->setFocusPolicy(Qt::NoFocus);
+    viewSheetBtn_->setCursor(Qt::PointingHandCursor);
+    connect(viewSheetBtn_, &QPushButton::clicked, this, [this]() {
+        if (waterfallPage_) waterfallPage_->setViewMode(PracticeViewMode::FullSheetScore);
     });
-    hbox->addWidget(pcKeyBtn_);
 
-    // Hide/Show Bottom 88-Key Keyboard (Pure Music-Stand Sheet Mode!)
-    keyboardToggleBtn_ = new QPushButton(QStringLiteral("藏键盘"), bar);
-    keyboardToggleBtn_->setFocusPolicy(Qt::NoFocus);
-    keyboardToggleBtn_->setToolTip(QStringLiteral("隐藏底部 88 键，专注整曲五线谱（适合外接谱架小屏）"));
-    keyboardToggleBtn_->setCursor(Qt::PointingHandCursor);
-    connect(keyboardToggleBtn_, &QPushButton::clicked, this, [this]() {
-        keyboardVisible_ = !keyboardVisible_;
-        if (pianoWidget_) pianoWidget_->setVisible(keyboardVisible_);
-        keyboardToggleBtn_->setText(keyboardVisible_ ? QStringLiteral("藏键盘") : QStringLiteral("显键盘"));
-        keyboardToggleBtn_->setProperty("accent", !keyboardVisible_);
-        keyboardToggleBtn_->style()->unpolish(keyboardToggleBtn_);
-        keyboardToggleBtn_->style()->polish(keyboardToggleBtn_);
+    viewWaterfallBtn_ = new QPushButton(QStringLiteral("瀑布流"), viewSegment_);
+    viewWaterfallBtn_->setProperty("seg", true);
+    viewWaterfallBtn_->setFocusPolicy(Qt::NoFocus);
+    viewWaterfallBtn_->setCursor(Qt::PointingHandCursor);
+    connect(viewWaterfallBtn_, &QPushButton::clicked, this, [this]() {
+        if (waterfallPage_) waterfallPage_->setViewMode(PracticeViewMode::WaterfallOnly);
     });
-    hbox->addWidget(keyboardToggleBtn_);
 
-    // Theme & Fullscreen
-    themeBtn_ = new QPushButton(QStringLiteral("纸谱"), bar);
-    themeBtn_->setToolTip(QStringLiteral("切换深色典雅 / 浅色精装纸谱主题 (Ctrl+T)"));
+    vLay->addWidget(viewSheetBtn_);
+    vLay->addWidget(viewWaterfallBtn_);
+    hbox->addWidget(viewSegment_);
+
+    connectPianoBtn_ = new QPushButton(QStringLiteral("连接钢琴 ▾"), bar);
+    connectPianoBtn_->setFocusPolicy(Qt::NoFocus);
+    connectPianoBtn_->setCursor(Qt::PointingHandCursor);
+    connectPianoBtn_->setToolTip(QStringLiteral("切换耳机接法、重新打开 3 步连接向导或一键排查没声音"));
+    connect(connectPianoBtn_, &QPushButton::clicked, this, [this]() {
+        showConnectPianoMenu(connectPianoBtn_->mapToGlobal(QPoint(0, connectPianoBtn_->height() + 4)));
+    });
+    hbox->addWidget(connectPianoBtn_);
+
+    themeBtn_ = new QPushButton(QStringLiteral("☀"), bar);
+    themeBtn_->setProperty("iconBtn", true);
+    themeBtn_->setFocusPolicy(Qt::NoFocus);
+    themeBtn_->setToolTip(QStringLiteral("切换浅色纸谱 / 深色外观"));
     themeBtn_->setCursor(Qt::PointingHandCursor);
     connect(themeBtn_, &QPushButton::clicked, this, [this]() {
         applyTheme(theme_ == UiTheme::ObsidianDark ? UiTheme::ArchivalLight : UiTheme::ObsidianDark);
     });
     hbox->addWidget(themeBtn_);
 
-    fullscreenBtn_ = new QPushButton(QStringLiteral("全屏"), bar);
-    fullscreenBtn_->setToolTip(QStringLiteral("全屏专注模式 (F11)"));
+    fullscreenBtn_ = new QPushButton(QStringLiteral("⛶"), bar);
+    fullscreenBtn_->setProperty("iconBtn", true);
+    fullscreenBtn_->setFocusPolicy(Qt::NoFocus);
+    fullscreenBtn_->setToolTip(QStringLiteral("全屏专注模式"));
     fullscreenBtn_->setCursor(Qt::PointingHandCursor);
     connect(fullscreenBtn_, &QPushButton::clicked, this, &PianoMainWindow::toggleFullscreenMode);
     hbox->addWidget(fullscreenBtn_);
 
+    settingsGearBtn_ = new QPushButton(QStringLiteral("⚙"), bar);
+    settingsGearBtn_->setProperty("iconBtn", true);
+    settingsGearBtn_->setFocusPolicy(Qt::NoFocus);
+    settingsGearBtn_->setToolTip(QStringLiteral("录音复盘、练习统计、乐理速查与高级音频设置"));
+    settingsGearBtn_->setCursor(Qt::PointingHandCursor);
+    connect(settingsGearBtn_, &QPushButton::clicked, this, [this]() {
+        showSettingsGearMenu(settingsGearBtn_->mapToGlobal(QPoint(settingsGearBtn_->width() - 180, settingsGearBtn_->height() + 4)));
+    });
+    hbox->addWidget(settingsGearBtn_);
+
     return bar;
 }
 
+QWidget* PianoMainWindow::buildKeyboardHandleBar() {
+    auto* strip = new QWidget(this);
+    strip->setFixedHeight(20);
+    auto* lay = new QHBoxLayout(strip);
+    lay->setContentsMargins(0, 1, 0, 0);
+    lay->setSpacing(0);
+    lay->addStretch(1);
+
+    keyboardHandleBtn_ = new QPushButton(QStringLiteral("▾ 收起琴键"), strip);
+    keyboardHandleBtn_->setObjectName("KeyboardHandleBtn");
+    keyboardHandleBtn_->setFixedHeight(19);
+    keyboardHandleBtn_->setFocusPolicy(Qt::NoFocus);
+    keyboardHandleBtn_->setCursor(Qt::PointingHandCursor);
+    keyboardHandleBtn_->setToolTip(QStringLiteral("一键收起或展开底部 88 键琴键，获得更大乐谱视野"));
+    connect(keyboardHandleBtn_, &QPushButton::clicked, this, &PianoMainWindow::toggleKeyboardVisible);
+    lay->addWidget(keyboardHandleBtn_);
+    lay->addStretch(1);
+    return strip;
+}
+
 QWidget* PianoMainWindow::buildFreePlayPage() {
+    // Zero persistent sidebar! GrandStaffWidget occupies 100% of stage width.
     auto* page = new QWidget(this);
-    auto* hbox = new QHBoxLayout(page);
-    hbox->setContentsMargins(18, 16, 18, 8);
-    hbox->setSpacing(16);
+    auto* lay = new QVBoxLayout(page);
+    lay->setContentsMargins(16, 12, 16, 6);
+    lay->setSpacing(0);
 
-    // Left 72%: Grand Staff
     staffWidget_ = new GrandStaffWidget(page);
-    hbox->addWidget(staffWidget_, 72);
+    lay->addWidget(staffWidget_, 1);
 
-    // Right 28%: Elegant 3-card Inspector Rail
-    auto* rightCol = new QVBoxLayout();
-    rightCol->setSpacing(12);
+    // Lightweight floating chord badge anchored at top-right of the GrandStaff stage
+    chordFloatPill_ = new QFrame(page);
+    chordFloatPill_->setObjectName("ChordFloatPill");
+    chordFloatPill_->setFixedWidth(210);
+    auto* cl = new QVBoxLayout(chordFloatPill_);
+    cl->setContentsMargins(12, 8, 12, 8);
+    cl->setSpacing(2);
 
-    // Card 1: Live Chord Recognition
-    auto* chordCard = new QFrame(page);
-    chordCard->setProperty("card", true);
-    auto* chordLay = new QVBoxLayout(chordCard);
-    chordLay->setContentsMargins(16, 12, 16, 12);
-    chordLay->setSpacing(4);
+    auto* topRow = new QHBoxLayout();
+    auto* hdr = new QLabel(QStringLiteral("实时和弦"), chordFloatPill_);
+    hdr->setProperty("muted", true);
+    pedalLampLbl_ = new QLabel(QStringLiteral("踏板"), chordFloatPill_);
+    pedalLampLbl_->setProperty("muted", true);
+    topRow->addWidget(hdr);
+    topRow->addStretch();
+    topRow->addWidget(pedalLampLbl_);
+    cl->addLayout(topRow);
 
-    auto* chordHdr = new QLabel(QStringLiteral("实时和弦 / 音符识别"), chordCard);
-    chordHdr->setProperty("sectionTitle", true);
-    chordSymbolLbl_ = new QLabel(QStringLiteral("—"), chordCard);
-    chordSymbolLbl_->setObjectName("ChordSymbol");
+    chordSymbolLbl_ = new QLabel(QStringLiteral("—"), chordFloatPill_);
+    chordSymbolLbl_->setStyleSheet("font-size: 24px; font-weight: 700; color: #C9A45C;");
     chordSymbolLbl_->setAlignment(Qt::AlignCenter);
 
-    chordChineseLbl_ = new QLabel(QStringLiteral("按下琴键自动识别"), chordCard);
-    chordChineseLbl_->setObjectName("ChordChinese");
+    chordChineseLbl_ = new QLabel(QStringLiteral("按下琴键自动识别"), chordFloatPill_);
+    chordChineseLbl_->setStyleSheet("font-size: 12px; font-weight: 600;");
     chordChineseLbl_->setAlignment(Qt::AlignCenter);
 
-    chordNotesLbl_ = new QLabel(QStringLiteral(" "), chordCard);
+    chordNotesLbl_ = new QLabel(QStringLiteral(" "), chordFloatPill_);
     chordNotesLbl_->setProperty("muted", true);
     chordNotesLbl_->setAlignment(Qt::AlignCenter);
 
-    chordLay->addWidget(chordHdr);
-    chordLay->addWidget(chordSymbolLbl_, 1);
-    chordLay->addWidget(chordChineseLbl_);
-    chordLay->addWidget(chordNotesLbl_);
-    rightCol->addWidget(chordCard, 36);
+    cl->addWidget(chordSymbolLbl_);
+    cl->addWidget(chordChineseLbl_);
+    cl->addWidget(chordNotesLbl_);
+    chordFloatPill_->adjustSize();
+    chordFloatPill_->raise();
 
-    // Card 2: Scale Highlight Helper
-    auto* scaleCard = new QFrame(page);
-    scaleCard->setProperty("card", true);
-    auto* scaleLay = new QVBoxLayout(scaleCard);
-    scaleLay->setContentsMargins(16, 12, 16, 12);
-    scaleLay->setSpacing(8);
+    return page;
+}
 
-    auto* scaleHdr = new QLabel(QStringLiteral("音阶辅助高亮（防按错黑键）"), scaleCard);
+QFrame* PianoMainWindow::buildFreePlayAssistPopover() {
+    auto* pop = new QFrame(this, Qt::Popup | Qt::FramelessWindowHint);
+    pop->setObjectName("FreeAssistPopover");
+    pop->setFixedWidth(330);
+
+    auto* root = new QVBoxLayout(pop);
+    root->setContentsMargins(14, 12, 14, 12);
+    root->setSpacing(10);
+
+    // 1. Scale Highlight Helper
+    auto* scaleHdr = new QLabel(QStringLiteral("音阶高亮提示（防按错黑键）"), pop);
     scaleHdr->setProperty("sectionTitle", true);
-    scaleLay->addWidget(scaleHdr);
+    root->addWidget(scaleHdr);
 
     auto* grid = new QGridLayout();
-    grid->setSpacing(6);
+    grid->setSpacing(5);
     const auto& presets = MusicTheory::getScalePresets();
     int maxShow = std::min<int>(static_cast<int>(presets.size()), 12);
     for (int i = 0; i < maxShow; ++i) {
-        auto* chip = new QPushButton(QString::fromStdWString(presets[i].shortName), scaleCard);
+        auto* chip = new QPushButton(QString::fromStdWString(presets[i].shortName), pop);
         chip->setProperty("chip", true);
         chip->setProperty("active", i == 0);
         chip->setCursor(Qt::PointingHandCursor);
@@ -426,55 +612,32 @@ QWidget* PianoMainWindow::buildFreePlayPage() {
         scaleChips_.push_back(chip);
         grid->addWidget(chip, i / 4, i % 4);
     }
-    scaleLay->addLayout(grid);
-    rightCol->addWidget(scaleCard, 34);
+    root->addLayout(grid);
 
-    // Card 3: Dynamics, Pedal & ElaToggleSwitch Display Controls
-    auto* dynCard = new QFrame(page);
-    dynCard->setProperty("card", true);
-    auto* dynLay = new QVBoxLayout(dynCard);
-    dynLay->setContentsMargins(16, 12, 16, 12);
-    dynLay->setSpacing(8);
-
-    auto* dynTop = new QHBoxLayout();
-    auto* dynHdr = new QLabel(QStringLiteral("双手力度均衡"), dynCard);
+    // 2. Dual-hand Velocity Meters
+    auto* dynHdr = new QLabel(QStringLiteral("双手力度均衡"), pop);
     dynHdr->setProperty("sectionTitle", true);
-    auto* statsMiniBtn = new QPushButton(QStringLiteral("成长报告"), dynCard);
-    statsMiniBtn->setProperty("chip", true);
-    statsMiniBtn->setFocusPolicy(Qt::NoFocus);
-    statsMiniBtn->setCursor(Qt::PointingHandCursor);
-    statsMiniBtn->setToolTip(QStringLiteral("查看最近 7 天练琴统计、三册课程进度与 88 键错音热力图"));
-    connect(statsMiniBtn, &QPushButton::clicked, this, &PianoMainWindow::openPracticeStats);
-    pedalLampLbl_ = new QLabel(QStringLiteral("踏板 Ped"), dynCard);
-    pedalLampLbl_->setProperty("muted", true);
-    dynTop->addWidget(dynHdr);
-    dynTop->addSpacing(6);
-    dynTop->addWidget(statsMiniBtn);
-    dynTop->addStretch();
-    dynTop->addWidget(pedalLampLbl_);
-    dynLay->addLayout(dynTop);
+    root->addWidget(dynHdr);
 
-    leftMeter_  = new VelocityMeterWidget(QStringLiteral("左手力度"), true, dynCard);
-    rightMeter_ = new VelocityMeterWidget(QStringLiteral("右手力度"), false, dynCard);
-    dynLay->addWidget(leftMeter_);
-    dynLay->addWidget(rightMeter_);
+    leftMeter_  = new VelocityMeterWidget(QStringLiteral("左手力度"), true, pop);
+    rightMeter_ = new VelocityMeterWidget(QStringLiteral("右手力度"), false, pop);
+    root->addWidget(leftMeter_);
+    root->addWidget(rightMeter_);
 
-    // Sleek ToggleSwitch row: Note Labels | Solfege | Piano Animations
+    // 3. Display Toggles
     auto* swRow = new QHBoxLayout();
     swRow->setSpacing(10);
-
     auto addSwitch = [&](const QString& text, bool initVal, ToggleSwitch*& outSw) {
         auto* pair = new QHBoxLayout();
         pair->setSpacing(5);
-        auto* lbl = new QLabel(text, dynCard);
+        auto* lbl = new QLabel(text, pop);
         lbl->setProperty("muted", true);
-        outSw = new ToggleSwitch(dynCard);
+        outSw = new ToggleSwitch(pop);
         outSw->setIsToggled(initVal);
         pair->addWidget(lbl);
         pair->addWidget(outSw);
         swRow->addLayout(pair);
     };
-
     addSwitch(QStringLiteral("音名"), showNoteLabels_, labelsSwitch_);
     addSwitch(QStringLiteral("唱名"), showSolfege_, solfegeSwitch_);
     addSwitch(QStringLiteral("动效"), animationsEnabled_, animSwitch_);
@@ -501,41 +664,28 @@ QWidget* PianoMainWindow::buildFreePlayPage() {
         staffWidget_->setAnimationsEnabled(on);
         pianoWidget_->setAnimationsEnabled(on);
         if (waterfallPage_) waterfallPage_->setAnimationsEnabled(on);
-        showNotice(on ? QStringLiteral("钢琴动效已开启") : QStringLiteral("钢琴动效已关闭（纯净专注模式）"));
     });
+    root->addLayout(swRow);
 
-    dynLay->addLayout(swRow);
-    rightCol->addWidget(dynCard, 30);
+    // Quick link to Theory Guide drawer
+    auto* theoryBtn = new QPushButton(QStringLiteral("打开乐理速查抽屉 →"), pop);
+    theoryBtn->setCursor(Qt::PointingHandCursor);
+    connect(theoryBtn, &QPushButton::clicked, this, [this]() {
+        if (freeAssistPopover_) freeAssistPopover_->hide();
+        openTheoryGuideDrawer();
+    });
+    root->addWidget(theoryBtn);
 
-    hbox->addLayout(rightCol, 28);
-    return page;
+    return pop;
 }
 
-QWidget* PianoMainWindow::buildPlaceholderPage(const QString& title, const QString& desc) {
-    auto* page = new QWidget(this);
-    auto* lay = new QVBoxLayout(page);
-    lay->setContentsMargins(28, 24, 28, 16);
-
-    auto* card = new QFrame(page);
-    card->setProperty("card", true);
-    auto* inner = new QVBoxLayout(card);
-    inner->setAlignment(Qt::AlignCenter);
-    inner->setSpacing(14);
-
-    auto* t = new QLabel(title, card);
-    t->setStyleSheet("font-size: 20px; font-weight: 700;");
-    t->setAlignment(Qt::AlignCenter);
-
-    auto* d = new QLabel(desc, card);
-    d->setProperty("muted", true);
-    d->setWordWrap(true);
-    d->setAlignment(Qt::AlignCenter);
-    d->setMaximumWidth(640);
-
-    inner->addWidget(t);
-    inner->addWidget(d);
-    lay->addWidget(card);
-    return page;
+void PianoMainWindow::repositionFreePlayChordPill() {
+    if (!freePlayPage_ || !chordFloatPill_) return;
+    chordFloatPill_->adjustSize();
+    int refW = std::max(freePlayPage_->width(), width());
+    int x = std::max(16, refW - chordFloatPill_->width() - 28);
+    chordFloatPill_->move(x, 22);
+    chordFloatPill_->raise();
 }
 
 void PianoMainWindow::applyWindowsTitleBarTheme(UiTheme theme) {
@@ -561,21 +711,31 @@ void PianoMainWindow::applyTheme(UiTheme theme) {
     if (waterfallPage_)    waterfallPage_->setTheme(theme);
     if (theoryGuidePage_)  theoryGuidePage_->setTheme(theme);
     if (pianoWidget_)      pianoWidget_->setTheme(theme);
+    if (overlayDrawer_)    overlayDrawer_->setTheme(theme);
+    if (practicePopover_)  practicePopover_->setTheme(theme);
+    if (freeAssistPopover_) {
+        const auto pal = getPalette(theme);
+        freeAssistPopover_->setStyleSheet(
+            buildGlobalStyleSheet(theme) +
+            QString("QFrame#FreeAssistPopover { background-color: %1; border: 1px solid %2; border-radius: 10px; }")
+                .arg(pal.bgElevated.name(), pal.borderHairline.name()));
+    }
     if (leftMeter_)        leftMeter_->setTheme(theme);
     if (rightMeter_)       rightMeter_->setTheme(theme);
     if (labelsSwitch_)     labelsSwitch_->setTheme(theme);
     if (solfegeSwitch_)    solfegeSwitch_->setTheme(theme);
     if (animSwitch_)       animSwitch_->setTheme(theme);
-    if (themeBtn_)         themeBtn_->setText(theme == UiTheme::ObsidianDark ? QStringLiteral("纸谱") : QStringLiteral("深色"));
+    if (themeBtn_)         themeBtn_->setText(theme == UiTheme::ObsidianDark ? QStringLiteral("☀") : QStringLiteral("☾"));
 }
 
 void PianoMainWindow::switchTab(int index) {
+    index = std::clamp(index, 0, 2);
     stopDemoNotes();
-    if (sightReadingPage_ && index != 1) {
-        sightReadingPage_->setActivePage(false);
-    }
-    if (waterfallPage_ && index != 2) {
+    if (waterfallPage_ && index != 1) {
         waterfallPage_->setActivePage(false);
+    }
+    if (sightReadingPage_ && index != 2) {
+        sightReadingPage_->setActivePage(false);
     }
     if (pianoWidget_) {
         pianoWidget_->setHintNotes({});
@@ -584,16 +744,69 @@ void PianoMainWindow::switchTab(int index) {
     activeTab_ = index;
     stageStack_->setCurrentIndex(index);
 
-    if (sightReadingPage_ && index == 1) {
-        sightReadingPage_->setActivePage(true);
-    }
-    if (waterfallPage_ && index == 2) {
+    if (waterfallPage_ && index == 1) {
         waterfallPage_->setActivePage(true);
     }
-    for (int i = 0; i < 4; ++i) {
-        navBtns_[i]->setProperty("active", i == index);
-        navBtns_[i]->style()->unpolish(navBtns_[i]);
-        navBtns_[i]->style()->polish(navBtns_[i]);
+    if (sightReadingPage_ && index == 2) {
+        sightReadingPage_->setActivePage(true);
+    }
+
+    for (int i = 0; i < 3; ++i) {
+        modeBtns_[i]->setProperty("active", i == index);
+        modeBtns_[i]->style()->unpolish(modeBtns_[i]);
+        modeBtns_[i]->style()->polish(modeBtns_[i]);
+    }
+    updateTopBarForMode();
+    repositionFreePlayChordPill();
+}
+
+void PianoMainWindow::updateTopBarForMode() {
+    const bool isFree     = (activeTab_ == 0);
+    const bool isPractice = (activeTab_ == 1);
+
+    if (playPracticeBtn_)     playPracticeBtn_->setVisible(isPractice);
+    if (recBtn_)              recBtn_->setVisible(isFree || isPractice);
+    if (speedCapsule_)        speedCapsule_->setVisible(isPractice);
+    if (metroCapsule_)        metroCapsule_->setVisible(true);
+    if (practiceSettingsBtn_) practiceSettingsBtn_->setVisible(isPractice);
+    if (freeAssistBtn_)       freeAssistBtn_->setVisible(isFree);
+    if (viewSegment_)         viewSegment_->setVisible(isPractice);
+}
+
+void PianoMainWindow::updatePracticeControlsUi() {
+    if (!waterfallPage_) return;
+
+    if (playPracticeBtn_) {
+        playPracticeBtn_->setText(waterfallPage_->isPlaying()
+            ? QStringLiteral("⏸ 暂停")
+            : (waterfallPage_->handMode() == PracticeHandMode::DemoAuto
+                   ? QStringLiteral("▶ 示范")
+                   : QStringLiteral("▶ 播放")));
+    }
+    if (speedValueBtn_) {
+        speedValueBtn_->setText(waterfallPage_->adaptiveTempoEnabled()
+            ? QStringLiteral("跟速")
+            : QString("%1%").arg(waterfallPage_->speedPercent()));
+    }
+    if (viewSheetBtn_ && viewWaterfallBtn_) {
+        const bool isSheet = (waterfallPage_->viewMode() == PracticeViewMode::FullSheetScore);
+        viewSheetBtn_->setProperty("active", isSheet);
+        viewWaterfallBtn_->setProperty("active", !isSheet);
+        viewSheetBtn_->style()->unpolish(viewSheetBtn_); viewSheetBtn_->style()->polish(viewSheetBtn_);
+        viewWaterfallBtn_->style()->unpolish(viewWaterfallBtn_); viewWaterfallBtn_->style()->polish(viewWaterfallBtn_);
+    }
+    if (practicePopover_ && practicePopover_->isVisible()) {
+        practicePopover_->syncState(waterfallPage_->practiceSettingsSnapshot());
+    }
+}
+
+void PianoMainWindow::toggleKeyboardVisible() {
+    keyboardVisible_ = !keyboardVisible_;
+    if (pianoWidget_) pianoWidget_->setVisible(keyboardVisible_);
+    if (keyboardHandleBtn_) {
+        keyboardHandleBtn_->setText(keyboardVisible_
+            ? QStringLiteral("▾ 收起琴键")
+            : QStringLiteral("▴ 展开琴键"));
     }
 }
 
@@ -609,7 +822,7 @@ void PianoMainWindow::selectScaleHelper(int scaleIndex, bool announce) {
         scaleChips_[j]->style()->polish(scaleChips_[j]);
     }
     if (announce) {
-        showNotice(QStringLiteral("音阶辅助: ") + QString::fromStdWString(ps[scaleIndex].name));
+        showNotice(QStringLiteral("音阶辅助：%1").arg(QString::fromStdWString(ps[scaleIndex].name)));
     }
 }
 
@@ -653,10 +866,16 @@ void PianoMainWindow::playDemoSequence(const std::vector<DemoNoteEvent>& events)
 void PianoMainWindow::toggleFullscreenMode() {
     if (isFullScreen()) {
         showNormal();
-        fullscreenBtn_->setText(QStringLiteral("全屏"));
+        if (fullscreenBtn_) {
+            fullscreenBtn_->setText(QStringLiteral("⛶"));
+            fullscreenBtn_->setToolTip(QStringLiteral("全屏专注模式"));
+        }
     } else {
         showFullScreen();
-        fullscreenBtn_->setText(QStringLiteral("退出全屏"));
+        if (fullscreenBtn_) {
+            fullscreenBtn_->setText(QStringLiteral("✕"));
+            fullscreenBtn_->setToolTip(QStringLiteral("退出全屏"));
+        }
     }
 }
 
@@ -668,40 +887,37 @@ void PianoMainWindow::showNotice(const QString& msg, bool isWarning) {
 
 void PianoMainWindow::updateTopStatusButtons() {
     auto metro = audio_.getMetronomeState();
-    metroToggleBtn_->setText(metro.enabled ? QStringLiteral("节拍 开") : QStringLiteral("节拍"));
-    metroToggleBtn_->setProperty("accent", metro.enabled);
-    metroToggleBtn_->style()->unpolish(metroToggleBtn_);
-    metroToggleBtn_->style()->polish(metroToggleBtn_);
-
-    metroMenuBtn_->setText(QString("%1·%2/%3 ▾")
-                               .arg(metro.bpm).arg(metro.beatsPerBar).arg(metro.beatUnit));
-
-    bool isRec = recorder_.isRecording();
-    recBtn_->setText(isRec ? (QStringLiteral("■ ") + formatMMSS(recorder_.recordingElapsedSec()))
-                           : (recorder_.hasRecording() ? QStringLiteral("● 重录") : QStringLiteral("● 录音")));
-    recBtn_->setProperty("danger", isRec);
-    recBtn_->style()->unpolish(recBtn_);
-    recBtn_->style()->polish(recBtn_);
-
-    bool isPlay = recorder_.isPlaying();
-    playRecBtn_->setText(isPlay ? QStringLiteral("■ 停播") : QStringLiteral("▶ 回放"));
-    playRecBtn_->setProperty("accent", isPlay);
-    playRecBtn_->style()->unpolish(playRecBtn_);
-    playRecBtn_->style()->polish(playRecBtn_);
-
-    SoundSourceMode srcMode = audio_.soundSourceMode();
-    QString srcStr = QStringLiteral("电脑SF2");
-    if (srcMode == SoundSourceMode::PianoUsbAudio && audio_.isRolandCaptureRunning()) {
-        srcStr = QStringLiteral("电钢原声");
-    } else if (srcMode == SoundSourceMode::PianoDirectMonitor) {
-        srcStr = QStringLiteral("直插钢琴");
+    if (metroToggleBtn_) {
+        metroToggleBtn_->setProperty("active", metro.enabled);
+        metroToggleBtn_->style()->unpolish(metroToggleBtn_);
+        metroToggleBtn_->style()->polish(metroToggleBtn_);
     }
-    QString latStr = audio_.isRunning() ? QString("%1ms").arg(audio_.latencyMs(), 0, 'f', 1) : QStringLiteral("离线");
-    QString fullDev = QString::fromStdWString(audio_.currentDeviceName());
-    QString devStr = truncateQ(fullDev, 22);
-    audioStatusBtn_->setText(QString("%1 · %2 · %3 ▾").arg(srcStr, devStr, latStr));
-    audioStatusBtn_->setToolTip(QStringLiteral("音源：%1\n输出设备：%2\n缓冲延迟：%3\n点击打开完整音频与驱动设置")
-                                    .arg(srcStr, fullDev, latStr));
+    if (metroMenuBtn_) {
+        metroMenuBtn_->setText(QString("%1 ▾").arg(metro.bpm));
+    }
+
+    if (recBtn_) {
+        bool isRec = recorder_.isRecording();
+        recBtn_->setText(isRec ? (QStringLiteral("■ ") + formatMMSS(recorder_.recordingElapsedSec()))
+                               : QStringLiteral("● 录音"));
+        recBtn_->setProperty("danger", isRec);
+        recBtn_->style()->unpolish(recBtn_);
+        recBtn_->style()->polish(recBtn_);
+    }
+
+    if (connectPianoBtn_) {
+        const auto pal = getPalette(theme_);
+        if (midi_.isConnected()) {
+            connectPianoBtn_->setText(QStringLiteral("● 已连接钢琴 ▾"));
+            connectPianoBtn_->setStyleSheet(QString("color: %1; font-weight: 600;").arg(pal.statusOnline.name()));
+            connectPianoBtn_->setToolTip(QStringLiteral("已连接：%1\n点击切换耳机接法或排查声音问题")
+                                             .arg(QString::fromStdWString(midi_.currentDeviceName())));
+        } else {
+            connectPianoBtn_->setText(QStringLiteral("连接钢琴 ▾"));
+            connectPianoBtn_->setStyleSheet(QString());
+            connectPianoBtn_->setToolTip(QStringLiteral("点击打开 3 步连接向导、切换听声方式或一键排查"));
+        }
+    }
 }
 
 void PianoMainWindow::onUiTick() {
@@ -723,9 +939,11 @@ void PianoMainWindow::onUiTick() {
     if (waterfallPage_) {
         waterfallPage_->onKeyStatesUpdated(keys, dt, sustain);
     }
-    if (theoryGuidePage_) {
+    if (theoryGuidePage_ && overlayDrawer_ && overlayDrawer_->isOpen() &&
+        overlayDrawer_->currentContent() == theoryGuidePage_) {
         theoryGuidePage_->tick(dt);
     }
+
     bool anyNewUserKey = false;
     for (int m = 21; m <= 108; ++m) {
         bool isDown = keys[m].pressed && !keys[m].fromPlayback;
@@ -745,7 +963,6 @@ void PianoMainWindow::onUiTick() {
         updatePracticeSummary();
     }
 
-    // Update velocity meters & pedal lamp
     float maxL = 0.0f, maxR = 0.0f;
     std::vector<int> activeNotes;
     for (int m = 21; m <= 108; ++m) {
@@ -756,25 +973,27 @@ void PianoMainWindow::onUiTick() {
             else        maxR = std::max(maxR, v);
         }
     }
-    leftMeter_->updateLevel(maxL, dt);
-    rightMeter_->updateLevel(maxR, dt);
+    if (leftMeter_)  leftMeter_->updateLevel(maxL, dt);
+    if (rightMeter_) rightMeter_->updateLevel(maxR, dt);
 
     const auto pal = getPalette(theme_);
-    pedalLampLbl_->setText(sustain ? QStringLiteral("踏板 Ped ●") : QStringLiteral("踏板 Ped"));
-    pedalLampLbl_->setStyleSheet(sustain
-        ? QString("color:%1; font-weight:700;").arg(pal.accentBrass.name())
-        : QString("color:%1;").arg(pal.textMuted.name()));
+    if (pedalLampLbl_) {
+        pedalLampLbl_->setText(sustain ? QStringLiteral("● 踏板") : QStringLiteral("踏板"));
+        pedalLampLbl_->setStyleSheet(sustain ? QString("color:%1; font-weight:700;").arg(pal.accentBrass.name()) : "");
+    }
 
-    // Update Live Chord Card
-    bool preferFlats = MusicTheory::getScalePresets()[selectedScaleIndex_].preferFlats;
-    ChordResult chord = MusicTheory::detectChord(activeNotes, preferFlats);
+    const auto& scalePresets = MusicTheory::getScalePresets();
+    bool preferFlats = (selectedScaleIndex_ >= 0 && selectedScaleIndex_ < static_cast<int>(scalePresets.size()))
+                           ? scalePresets[selectedScaleIndex_].preferFlats
+                           : false;
+    auto chord = MusicTheory::detectChord(activeNotes, preferFlats);
     if (chord.valid) {
         QString sym = QString::fromStdWString(chord.symbol);
         if (sym != lastChordSym_) {
             lastChordSym_ = sym;
             chordSymbolLbl_->setText(sym);
             chordChineseLbl_->setText(QString::fromStdWString(chord.chineseName));
-            chordNotesLbl_->setText(QStringLiteral("组成音: ") + QString::fromStdWString(chord.noteList));
+            chordNotesLbl_->setText(QString::fromStdWString(chord.noteList));
         }
     } else if (!lastChordSym_.isEmpty()) {
         lastChordSym_.clear();
@@ -783,26 +1002,28 @@ void PianoMainWindow::onUiTick() {
         chordNotesLbl_->setText(QStringLiteral(" "));
     }
 
-    if (recorder_.isRecording() || recorder_.isPlaying()) {
-        updateTopStatusButtons();
-    }
+    synth_.reclaimRetiredBanks();
 
-    // Lightweight USB-MIDI hot-plug polling (~every 1.0s, <2s recovery SLA) + retired SF2 reclamation
     if (now - lastHotplugCheckSec_ >= 1.0) {
         lastHotplugCheckSec_ = now;
-        synth_.reclaimRetiredBanks();
         MidiHotplugEvent hp = midi_.pollHotplug();
         if (hp == MidiHotplugEvent::Connected) {
-            showNotice(QStringLiteral("已自动连接 MIDI 键盘: ") +
-                       QString::fromStdWString(midi_.currentDeviceName()));
+            midi_.openPreferredOutput();
             if (audio_.soundSourceMode() == SoundSourceMode::PianoUsbAudio && !audio_.isRolandCaptureRunning()) {
                 audio_.setSoundSourceMode(SoundSourceMode::PianoUsbAudio);
             }
+            if (pcKeyPlayEnabled_) setPcKeyPlayEnabled(false, false);
             updateTopStatusButtons();
+            showNotice(QStringLiteral("已自动重连钢琴：%1").arg(QString::fromStdWString(midi_.currentDeviceName())));
         } else if (hp == MidiHotplugEvent::Disconnected) {
-            showNotice(QStringLiteral("MIDI 键盘已断开，重新接通电源或插线后将自动重连"), true);
+            midi_.closeOutput();
             updateTopStatusButtons();
+            showNotice(QStringLiteral("钢琴连接已断开（插回 USB 线将自动重连）"), true);
         }
+    }
+
+    if (recorder_.isRecording() || recorder_.isPlaying()) {
+        updateTopStatusButtons();
     }
 }
 
