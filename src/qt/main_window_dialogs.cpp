@@ -1,5 +1,6 @@
 #include "main_window.h"
 #include "audio_settings_dialog.h"
+#include "clips_notes_drawer.h"
 #include "hardware_settings_dialog.h"
 #include "overlay_drawer.h"
 #include "practice_settings_popover.h"
@@ -466,6 +467,9 @@ void PianoMainWindow::showSettingsGearMenu(const QPoint& globalPos) {
     QAction* theoryAct = menu.addAction(QStringLiteral("📖 乐理速查（滑出抽屉）"));
     connect(theoryAct, &QAction::triggered, this, &PianoMainWindow::openTheoryGuideDrawer);
 
+    QAction* clipsAct = menu.addAction(QStringLiteral("🔖 片段书签、小节笔记与弱点分析…"));
+    connect(clipsAct, &QAction::triggered, this, &PianoMainWindow::openClipsNotesDrawer);
+
     menu.addSeparator();
 
     QMenu* pcSub = menu.addMenu(QStringLiteral("⌨️ 电脑键盘试弹"));
@@ -509,6 +513,14 @@ void PianoMainWindow::openHardwareSettings() {
     });
     dlg.exec();
     activeHardwareDlg_ = nullptr;
+}
+
+void PianoMainWindow::openClipsNotesDrawer() {
+    if (!overlayDrawer_ || !clipsNotesDrawer_ || !waterfallPage_) return;
+    switchTab(1);
+    waterfallPage_->syncClipsNotesDrawer(clipsNotesDrawer_);
+    overlayDrawer_->openWithContent(QStringLiteral("片段书签 · 小节笔记 · 薄弱小节热力图"),
+                                    clipsNotesDrawer_, OverlayDrawer::Side::Right, 440);
 }
 
 void PianoMainWindow::openConnectPianoWizard(bool isFirstLaunch) {

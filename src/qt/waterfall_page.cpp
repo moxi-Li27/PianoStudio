@@ -1,4 +1,6 @@
 #include "waterfall_page.h"
+#include "clips_notes_drawer.h"
+#include "music_theory.h"
 #include "waterfall_cpu_canvas.h"
 #include "waterfall_gpu_canvas.h"
 #include "waterfall_scene.h"
@@ -84,6 +86,12 @@ void WaterfallPage::buildUi() {
     connect(sheetWidget_, &SheetMusicWidget::loopWorstMeasureRequested, this, &WaterfallPage::loopSingleMeasure);
     root->addWidget(sheetWidget_, 1);
 
+    // Horizontal Single-Line Continuous Rolling Score Stage (Phase 2B)
+    rollingWidget_ = new RollingScoreWidget(this);
+    connect(rollingWidget_, &RollingScoreWidget::seekRequested, this, &WaterfallPage::seekToBeat);
+    rollingWidget_->hide();
+    root->addWidget(rollingWidget_, 1);
+
     // Waterfall Stage: Dual GPU (OpenGL SDF) + CPU (QPainter Fallback) Stack
     waterfallStack_ = new QStackedWidget(this);
     gpuCanvas_ = new WaterfallGpuCanvas(waterfallStack_);
@@ -121,18 +129,16 @@ void WaterfallPage::setGpuAccelerationEnabled(bool enabled) {
 }
 
 double WaterfallPage::defaultStartBeatForView() const {
-    return (viewMode_ == PracticeViewMode::FullSheetScore) ? 0.0 : -1.0;
+    return (viewMode_ == PracticeViewMode::WaterfallOnly) ? -1.0 : 0.0;
 }
 
 void WaterfallPage::setViewMode(PracticeViewMode mode) {
     viewMode_ = mode;
-    if (mode == PracticeViewMode::WaterfallOnly) {
-        sheetWidget_->hide();
-        waterfallStack_->show();
-    } else {
+    sheetWidget_->setVisible(mode == PracticeViewMode::FullSheetScore);
+    if (rollingWidget_) rollingWidget_->setVisible(mode == PracticeViewMode::HorizontalRolling);
+    waterfallStack_->setVisible(mode == PracticeViewMode::WaterfallOnly);
+    if (mode == PracticeViewMode::FullSheetScore) {
         sheetWidget_->setDisplayMode(SheetDisplayMode::FullScore);
-        sheetWidget_->show();
-        waterfallStack_->hide();
     }
     emit practiceStateChanged();
 }
@@ -142,13 +148,16 @@ void WaterfallPage::setTheme(UiTheme theme) {
     if (gpuCanvas_) gpuCanvas_->setTheme(theme);
     if (cpuCanvas_) cpuCanvas_->setTheme(theme);
     if (sheetWidget_) sheetWidget_->setTheme(theme);
+    if (rollingWidget_) rollingWidget_->setTheme(theme);
 }
 
 void WaterfallPage::setShowSolfege(bool solfege) {
     showSolfege_ = solfege;
+    overlayCfg_.showSolfege = solfege;
     if (gpuCanvas_) gpuCanvas_->setShowSolfege(solfege);
     if (cpuCanvas_) cpuCanvas_->setShowSolfege(solfege);
     if (sheetWidget_) sheetWidget_->setShowSolfege(solfege);
+    refreshOverlayConfig();
 }
 
 void WaterfallPage::setAnimationsEnabled(bool enabled) {
@@ -181,9 +190,9 @@ void WaterfallPage::restartShortcut() {
 }
 
 void WaterfallPage::toggleViewShortcut() {
-    setViewMode(viewMode_ == PracticeViewMode::WaterfallOnly
-                    ? PracticeViewMode::FullSheetScore
-                    : PracticeViewMode::WaterfallOnly);
+    if (viewMode_ == PracticeViewMode::WaterfallOnly) setViewMode(PracticeViewMode::FullSheetScore);
+    else if (viewMode_ == PracticeViewMode::FullSheetScore) setViewMode(PracticeViewMode::HorizontalRolling);
+    else setViewMode(PracticeViewMode::WaterfallOnly);
 }
 
 void WaterfallPage::nudgeMeasures(int deltaMeasures) {
@@ -210,12 +219,62 @@ void WaterfallPage::loadSongByIndex(int index) {
     if (index < 0 || index >= static_cast<int>(library_.songs().size())) return;
     pauseAndRelease();
     currentSongIndex_ = index;
-    engine_.loadSong(library_.songs()[index], defaultStartBeatForView());
+    baseSong_ = library_.songs()[index];
+    trackRules_.assign(baseSong_.trackNames.size(), TrackHandAssignment::Auto);
+    swapHands_ = false;
+    heatmapFromRecording_ = false;
+    activeHeatmap_.clear();
+    rebuildDerivedSongAndOverlays(false);
     wrongLiveNotes_.clear();
     timingText_.clear();
     if (sheetWidget_) sheetWidget_->resetScroll();
     updateInfoStrip();
     emit practiceStateChanged();
+}
+
+void WaterfallPage::setBookmarksFilePath(const QString& path) {
+    bookmarksFilePath_ = path;
+    bookmarks_.loadFromFile(path.toStdWString());
+    refreshOverlayConfig();
+}
+
+void WaterfallPage::rebuildDerivedSongAndOverlays(bool preservePosition) {
+    double savedBeat = engine_.currentBeat();
+    double savedLoopA = engine_.loopA();
+    double savedLoopB = engine_.loopB();
+    bool wasPlaying = engine_.isPlaying();
+
+    SongData reassigned = applyTrackHandReassignment(baseSong_, trackRules_, swapHands_);
+    engine_.loadSong(reassigned, defaultStartBeatForView());
+    if (preservePosition) {
+        if (savedLoopA >= 0.0 && savedLoopB > savedLoopA) {
+            engine_.setLoopRange(savedLoopA, savedLoopB);
+        }
+        engine_.seekToBeat(savedBeat);
+        engine_.setPlaying(wasPlaying);
+    }
+
+    // Build pre-transposed display copy so SheetMusicWidget & RollingScoreWidget show synced key sig + pitches
+    displaySong_ = reassigned;
+    int tr = engine_.transposeSemitones();
+    displaySong_.keyFifths = MusicTheory::transposedKeyFifths(reassigned.keyFifths, tr);
+    if (tr != 0) {
+        for (auto& n : displaySong_.notes) {
+            n.midiNote = std::clamp(n.midiNote + tr, 21, 108);
+        }
+    }
+    refreshOverlayConfig();
+}
+
+void WaterfallPage::refreshOverlayConfig() {
+    if (!heatmapFromRecording_) {
+        activeHeatmap_ = computeMeasureHeatmap(engine_.song(), engine_.measureMistakes(), engine_.timingSamples());
+    }
+    overlayCfg_.heatmap = activeHeatmap_;
+    overlayCfg_.clips = bookmarks_.clipsForSong(baseSong_.id);
+    overlayCfg_.measureNotes = bookmarks_.notesForSong(baseSong_.id);
+    if (sheetWidget_) sheetWidget_->setOverlayConfig(overlayCfg_);
+    if (rollingWidget_) rollingWidget_->setOverlayConfig(overlayCfg_);
 }
 
 void WaterfallPage::loadCustomSong(const SongData& song, bool preferSheetView) {
@@ -334,6 +393,7 @@ void WaterfallPage::setShowBarLabels(bool enabled) {
     if (gpuCanvas_) gpuCanvas_->setShowLabels(enabled);
     if (cpuCanvas_) cpuCanvas_->setShowLabels(enabled);
     if (sheetWidget_) sheetWidget_->setShowLabels(enabled);
+    if (rollingWidget_) rollingWidget_->setShowLabels(enabled);
     emit practiceStateChanged();
 }
 
@@ -371,6 +431,176 @@ void WaterfallPage::adjustSheetZoom(float delta) {
     if (sheetWidget_) {
         sheetWidget_->setZoomScale(sheetWidget_->zoomScale() + delta);
     }
+    if (rollingWidget_) {
+        rollingWidget_->setZoomScale(sheetWidget_ ? sheetWidget_->zoomScale() : (1.0f + delta));
+    }
+}
+
+void WaterfallPage::stepTranspose(int deltaSemitones) {
+    engine_.setTransposeSemitones(engine_.transposeSemitones() + deltaSemitones);
+    rebuildDerivedSongAndOverlays(true);
+    updateInfoStrip();
+    emit practiceStateChanged();
+    emit statusNotice(QStringLiteral("已移调 %1%2 半音（调号同步为 %3）")
+                          .arg(engine_.transposeSemitones() > 0 ? "+" : "")
+                          .arg(engine_.transposeSemitones())
+                          .arg(QString::fromStdWString(MusicTheory::keySignatureName(displaySong_.keyFifths))));
+}
+
+void WaterfallPage::resetTranspose() {
+    engine_.setTransposeSemitones(0);
+    rebuildDerivedSongAndOverlays(true);
+    updateInfoStrip();
+    emit practiceStateChanged();
+    emit statusNotice(QStringLiteral("已恢复原调（%1）")
+                          .arg(QString::fromStdWString(MusicTheory::keySignatureName(displaySong_.keyFifths))));
+}
+
+void WaterfallPage::setSwapHands(bool swap) {
+    swapHands_ = swap;
+    rebuildDerivedSongAndOverlays(true);
+    updateInfoStrip();
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::cycleTrackAssignment(int trackIndex) {
+    if (trackIndex < 0) return;
+    if (trackIndex >= static_cast<int>(trackRules_.size())) {
+        trackRules_.resize(trackIndex + 1, TrackHandAssignment::Auto);
+    }
+    int nextVal = (static_cast<int>(trackRules_[trackIndex]) + 1) % 4;
+    trackRules_[trackIndex] = static_cast<TrackHandAssignment>(nextVal);
+    rebuildDerivedSongAndOverlays(true);
+    updateInfoStrip();
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::setAccompanimentVolumePct(int pct) {
+    accompanimentVolPct_ = std::clamp(pct, 0, 150);
+    engine_.setAccompanimentGain(static_cast<float>(accompanimentVolPct_) / 100.0f);
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::setShowNoteNames(bool on) {
+    overlayCfg_.showNoteNames = on;
+    refreshOverlayConfig();
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::setShowBeatCounts(bool on) {
+    overlayCfg_.showBeatCounts = on;
+    refreshOverlayConfig();
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::setShowHeatmap(bool on) {
+    overlayCfg_.showHeatmap = on;
+    refreshOverlayConfig();
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::setShowLyricsAndSections(bool on) {
+    overlayCfg_.showLyricsAndSections = on;
+    refreshOverlayConfig();
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::applyWeakLoop(int startMeasure, int endMeasure, int startSpeedPct) {
+    double bb = engine_.barBeats();
+    double aBeat = std::max(0.0, startMeasure * bb);
+    double bBeat = std::min(engine_.song().totalBeats, (endMeasure + 1) * bb);
+    engine_.setLoopRange(aBeat, bBeat);
+    engine_.setSpeedPercent(startSpeedPct);
+    engine_.setAutoSpeedTrain(true);
+    engine_.setWaitMode(true);
+    emitReleasedNotes(engine_.seekToBeat(aBeat));
+    startCountInIfEnabled();
+    engine_.setPlaying(true);
+    updateInfoStrip();
+    emit practiceStateChanged();
+    emit statusNotice(QStringLiteral("🎯 已开启第 %1–%2 小节薄弱攻克循环（%3% 渐进自动提速）")
+                          .arg(startMeasure + 1).arg(endMeasure + 1).arg(startSpeedPct));
+}
+
+void WaterfallPage::analyzeRecordingForHeatmap(const std::vector<RecordedMidiEvent>& recEvents, int bpm) {
+    if (recEvents.empty()) {
+        emit statusNotice(QStringLiteral("请先录制一段演奏后再分析热力图"), true);
+        return;
+    }
+    activeHeatmap_ = analyzeRecordedMidiAgainstSong(engine_.song(), recEvents, bpm, engine_.transposeSemitones());
+    heatmapFromRecording_ = true;
+    overlayCfg_.showHeatmap = true;
+    refreshOverlayConfig();
+    auto rec = findWeakestLoopWindow(activeHeatmap_, 4);
+    if (rec.valid) {
+        emit statusNotice(QStringLiteral("📊 热力图已更新：") + QString::fromStdWString(rec.summary));
+    } else {
+        emit statusNotice(QStringLiteral("📊 热力图已更新：录音整体表现非常稳健！"));
+    }
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::addBookmarkClip(const QString& name, int startMeasure, int endMeasure, int targetSpeedPct) {
+    bookmarks_.addClip(baseSong_.id, name.toStdWString(), startMeasure, endMeasure, targetSpeedPct);
+    if (!bookmarksFilePath_.isEmpty()) bookmarks_.saveToFile(bookmarksFilePath_.toStdWString());
+    refreshOverlayConfig();
+    emit statusNotice(QStringLiteral("🔖 已保存片段书签：第 %1–%2 小节").arg(startMeasure + 1).arg(endMeasure + 1));
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::activateBookmarkClip(int startMeasure, int endMeasure, int targetSpeedPct) {
+    double bb = engine_.barBeats();
+    double aBeat = std::max(0.0, startMeasure * bb);
+    double bBeat = std::min(engine_.song().totalBeats, (endMeasure + 1) * bb);
+    engine_.setLoopRange(aBeat, bBeat);
+    engine_.setSpeedPercent(targetSpeedPct);
+    emitReleasedNotes(engine_.seekToBeat(aBeat));
+    updateInfoStrip();
+    emit practiceStateChanged();
+    emit statusNotice(QStringLiteral("▶ 已载入片段：第 %1–%2 小节（%3%）")
+                          .arg(startMeasure + 1).arg(endMeasure + 1).arg(targetSpeedPct));
+}
+
+void WaterfallPage::removeBookmarkClip(const std::string& clipId) {
+    if (bookmarks_.removeClip(baseSong_.id, clipId)) {
+        if (!bookmarksFilePath_.isEmpty()) bookmarks_.saveToFile(bookmarksFilePath_.toStdWString());
+        refreshOverlayConfig();
+        emit practiceStateChanged();
+    }
+}
+
+void WaterfallPage::saveMeasureNote(int measureIdx, const QString& text) {
+    bookmarks_.setMeasureNote(baseSong_.id, measureIdx, text.toStdWString());
+    if (!bookmarksFilePath_.isEmpty()) bookmarks_.saveToFile(bookmarksFilePath_.toStdWString());
+    refreshOverlayConfig();
+    emit statusNotice(text.isEmpty()
+        ? QStringLiteral("已清除第 %1 小节笔记").arg(measureIdx + 1)
+        : QStringLiteral("📝 已保存第 %1 小节练琴笔记").arg(measureIdx + 1));
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::jumpToMeasure(int measureIdx) {
+    double bb = engine_.barBeats();
+    seekToBeat(std::max(0.0, measureIdx * bb));
+}
+
+void WaterfallPage::syncClipsNotesDrawer(ClipsNotesDrawer* drawer) const {
+    if (!drawer) return;
+    double bb = engine_.barBeats();
+    int totalBars = std::max(1, static_cast<int>(std::ceil(engine_.song().totalBeats / std::max(0.5, bb))));
+    int curBar = std::clamp(static_cast<int>(std::floor(std::max(0.0, engine_.currentBeat()) / bb)), 0, totalBars - 1);
+    int loopStartBar = (engine_.loopA() >= 0.0) ? static_cast<int>(std::round(engine_.loopA() / bb)) : -1;
+    int loopEndBar = (engine_.loopB() > engine_.loopA()) ? (static_cast<int>(std::round(engine_.loopB() / bb)) - 1) : -1;
+    drawer->refreshData(baseSong_.id,
+                        QString::fromStdWString(baseSong_.title),
+                        totalBars,
+                        curBar,
+                        loopStartBar,
+                        loopEndBar,
+                        engine_.speedPercent(),
+                        activeHeatmap_,
+                        bookmarks_.clipsForSong(baseSong_.id),
+                        bookmarks_.notesForSong(baseSong_.id));
 }
 
 void WaterfallPage::setTwoPageSpread(bool enabled) {
@@ -395,8 +625,21 @@ PracticeSettingsSnapshot WaterfallPage::practiceSettingsSnapshot() const {
     st.adaptiveTempo = engine_.adaptiveTempoEnabled();
     st.showBarLabels = showBarLabels_;
     st.isSheetView = (viewMode_ == PracticeViewMode::FullSheetScore);
+    st.isRollingView = (viewMode_ == PracticeViewMode::HorizontalRolling);
     st.twoPageSpread = sheetWidget_ ? sheetWidget_->twoPageSpread() : true;
     st.pedalPageTurn = pedalPageTurn_;
+    st.transposeSemitones = engine_.transposeSemitones();
+    st.effectiveKeyName = QString::fromStdWString(MusicTheory::keySignatureName(displaySong_.keyFifths));
+    st.swapHands = swapHands_;
+    st.accompanimentVolPct = accompanimentVolPct_;
+    st.showNoteNames = overlayCfg_.showNoteNames;
+    st.showBeatCounts = overlayCfg_.showBeatCounts;
+    st.showHeatmap = overlayCfg_.showHeatmap;
+    st.showLyricsAndSections = overlayCfg_.showLyricsAndSections;
+    for (const auto& tn : baseSong_.trackNames) {
+        st.trackNames.push_back(QString::fromStdWString(tn));
+    }
+    st.trackRules = trackRules_;
     st.hasLoopA = (engine_.loopA() >= 0.0);
     st.hasLoopB = (engine_.loopA() >= 0.0 && engine_.loopB() > engine_.loopA());
     if (st.hasLoopB) {
@@ -422,11 +665,12 @@ void WaterfallPage::loopSingleMeasure(int measureIdx) {
 }
 
 void WaterfallPage::updateInfoStrip() {
-    const auto& song = engine_.song();
+    const auto& song = displaySong_.notes.empty() ? engine_.song() : displaySong_;
     auto prog = library_.getProgress(song.id);
-    QString keyBadge;
-    if (song.keyFifths > 0) keyBadge = QStringLiteral(" · %1♯").arg(song.keyFifths);
-    else if (song.keyFifths < 0) keyBadge = QStringLiteral(" · %1♭").arg(-song.keyFifths);
+    QString keyBadge = QStringLiteral(" · ") + QString::fromStdWString(MusicTheory::keySignatureName(song.keyFifths));
+    if (engine_.transposeSemitones() != 0) {
+        keyBadge += QString(" (%1%2)").arg(engine_.transposeSemitones() > 0 ? "+" : "").arg(engine_.transposeSemitones());
+    }
 
     QString fullTitle = QString::fromStdWString(song.title) + " " + waterfallStarsText(prog.stars) +
                         QStringLiteral("  ·  %1/%2 拍%3").arg(song.beatsPerBar).arg(song.beatUnit).arg(keyBadge);
@@ -504,6 +748,10 @@ void WaterfallPage::onKeyStatesUpdated(const std::array<KeyVisualState, 128>& ke
         timingState_ = tickRes.timingState;
         timingClearTimer_ = 1.15f;
     }
+    if (!tickRes.mistakeMidiNotes.empty() || tickRes.timingUpdated || tickRes.completedThisTick) {
+        heatmapFromRecording_ = false;
+        refreshOverlayConfig();
+    }
     if (tickRes.speedChangedThisTick || tickRes.completedThisTick) {
         emit practiceStateChanged();
     }
@@ -549,12 +797,12 @@ void WaterfallPage::onKeyStatesUpdated(const std::array<KeyVisualState, 128>& ke
         else if (cpuCanvas_) cpuCanvas_->setSceneSnapshot(snap);
     }
 
-    if (sheetWidget_->isVisible()) {
-        const auto& song = engine_.song();
+    if (sheetWidget_->isVisible() || (rollingWidget_ && rollingWidget_->isVisible())) {
+        const auto& dispSong = displaySong_.notes.empty() ? engine_.song() : displaySong_;
         const auto& states = engine_.noteStates();
-        std::vector<SheetNoteRenderState> sStates(song.notes.size());
-        for (size_t i = 0; i < song.notes.size(); ++i) {
-            const auto& n = song.notes[i];
+        std::vector<SheetNoteRenderState> sStates(dispSong.notes.size());
+        for (size_t i = 0; i < dispSong.notes.size(); ++i) {
+            const auto& n = dispSong.notes[i];
             bool isAuto = engine_.isHandAutoPlayed(n.hand);
             bool isHit = (i < states.size() && states[i].hit);
             bool isWait = tickRes.isWaitingNow && !isAuto && !isHit && (n.startBeat <= engine_.currentBeat() + 0.08);
@@ -566,12 +814,20 @@ void WaterfallPage::onKeyStatesUpdated(const std::array<KeyVisualState, 128>& ke
             0, std::max(0, static_cast<int>(engine_.measureMistakes().size()) - 1));
         QString repeatBadge = QString::fromStdWString(engine_.repeatStatusBadge(curMeasureIdx));
 
-        sheetWidget_->setSceneData(&song, sStates, engine_.measureMistakes(), wrongLiveNotes_,
-                                   engine_.currentBeat(), engine_.loopA(), engine_.loopB(),
-                                   engine_.isPlaying(), tickRes.isWaitingNow,
-                                   engine_.countInBeatsRemaining(), timingText_, timingState_, repeatBadge,
-                                   engine_.isFinished(), engine_.handMode() == PracticeHandMode::DemoAuto,
-                                   acc, stars, worstBar, worstMistakes);
+        if (sheetWidget_->isVisible()) {
+            sheetWidget_->setSceneData(&dispSong, sStates, engine_.measureMistakes(), wrongLiveNotes_,
+                                       engine_.currentBeat(), engine_.loopA(), engine_.loopB(),
+                                       engine_.isPlaying(), tickRes.isWaitingNow,
+                                       engine_.countInBeatsRemaining(), timingText_, timingState_, repeatBadge,
+                                       engine_.isFinished(), engine_.handMode() == PracticeHandMode::DemoAuto,
+                                       acc, stars, worstBar, worstMistakes);
+        }
+        if (rollingWidget_ && rollingWidget_->isVisible()) {
+            rollingWidget_->setSceneData(&dispSong, sStates, wrongLiveNotes_,
+                                         engine_.currentBeat(), engine_.loopA(), engine_.loopB(),
+                                         tickRes.isWaitingNow, engine_.countInBeatsRemaining(),
+                                         timingText_, timingState_);
+        }
     }
 }
 

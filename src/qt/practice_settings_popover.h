@@ -1,14 +1,18 @@
 #pragma once
 
 #include "practice_engine.h"
+#include "song_library.h"
 #include "theme_tokens.h"
 
 #include <QFrame>
 #include <QString>
 #include <array>
+#include <vector>
 
 class QLabel;
 class QPushButton;
+class QSlider;
+class QVBoxLayout;
 
 namespace piano::qtui {
 
@@ -22,15 +26,27 @@ struct PracticeSettingsSnapshot {
     bool adaptiveTempo = false;
     bool showBarLabels = true;
     bool isSheetView = false;
+    bool isRollingView = false;
     bool twoPageSpread = true;
     bool pedalPageTurn = false;
     bool hasLoopA = false;
     bool hasLoopB = false;
     QString loopStatusText;
+
+    // Phase 2B micro-controls & score overlays
+    int transposeSemitones = 0;
+    QString effectiveKeyName;
+    bool swapHands = false;
+    int accompanimentVolPct = 100;
+    bool showNoteNames = false;
+    bool showBeatCounts = false;
+    bool showHeatmap = true;
+    bool showLyricsAndSections = true;
+    std::vector<QString> trackNames;
+    std::vector<TrackHandAssignment> trackRules;
 };
 
 // Clean Chinese popup panel attached to the top bar's "练琴设置 ▾" button.
-// Houses all practice-mode controls in Phase 2A and serves as the unified mount point for Phase 2B.
 class PracticeSettingsPopover : public QFrame {
     Q_OBJECT
 public:
@@ -56,6 +72,18 @@ signals:
     void twoPageToggled(bool on);
     void pedalPageTurnToggled(bool on);
 
+    // Phase 2B micro-controls
+    void transposeStepRequested(int deltaSemitones);
+    void transposeResetRequested();
+    void swapHandsToggled(bool on);
+    void trackAssignmentCycleRequested(int trackIndex);
+    void accompanimentVolumeChanged(int pct);
+    void showNoteNamesToggled(bool on);
+    void showBeatCountsToggled(bool on);
+    void showHeatmapToggled(bool on);
+    void showLyricsToggled(bool on);
+    void openClipsNotesDrawerRequested();
+
 private:
     UiTheme theme_ = UiTheme::ObsidianDark;
     bool syncing_ = false;
@@ -66,6 +94,17 @@ private:
     ToggleSwitch* autoSpeedSw_ = nullptr;
     ToggleSwitch* adaptiveSw_ = nullptr;
     ToggleSwitch* labelsSw_ = nullptr;
+
+    QPushButton* transposeValBtn_ = nullptr;
+    ToggleSwitch* swapHandsSw_ = nullptr;
+    QSlider* accompVolSlider_ = nullptr;
+    QLabel* accompVolLbl_ = nullptr;
+    QVBoxLayout* tracksLay_ = nullptr;
+
+    ToggleSwitch* noteNamesSw_ = nullptr;
+    ToggleSwitch* beatCountsSw_ = nullptr;
+    ToggleSwitch* heatmapSw_ = nullptr;
+    ToggleSwitch* lyricsSw_ = nullptr;
 
     QLabel* loopStatusLbl_ = nullptr;
     QPushButton* loopABtn_ = nullptr;

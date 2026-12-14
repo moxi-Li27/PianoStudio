@@ -102,6 +102,60 @@ void SightReadingPage::buildUi() {
     lvlRow->addStretch();
     cardV->addLayout(lvlRow);
 
+    // Phase 2B: Progressive Circle-of-Fifths Mastery Bar
+    auto* mastRow = new QHBoxLayout();
+    mastRow->setSpacing(6);
+    masteryToggleBtn_ = new QPushButton(QStringLiteral("🏆 五度圈渐进闯关：开启"), levelCard);
+    masteryToggleBtn_->setProperty("chip", true);
+    masteryToggleBtn_->setProperty("active", true);
+    masteryToggleBtn_->setCursor(Qt::PointingHandCursor);
+    connect(masteryToggleBtn_, &QPushButton::clicked, this, [this]() {
+        masteryModeEnabled_ = !masteryModeEnabled_;
+        roundPromptCount_ = 0;
+        roundFirstTryHits_ = 0;
+        roundReactionSumMs_ = 0.0;
+        refreshMasteryUi();
+        nextQuestion();
+    });
+
+    masteryPrevBtn_ = new QPushButton(QStringLiteral("◀"), levelCard);
+    masteryPrevBtn_->setProperty("chip", true);
+    masteryPrevBtn_->setFixedWidth(28);
+    masteryPrevBtn_->setCursor(Qt::PointingHandCursor);
+    connect(masteryPrevBtn_, &QPushButton::clicked, this, [this]() {
+        if (mastery_.setActiveTier(mastery_.activeTierIndex() - 1)) {
+            roundPromptCount_ = 0;
+            roundFirstTryHits_ = 0;
+            roundReactionSumMs_ = 0.0;
+            refreshMasteryUi();
+            nextQuestion();
+        }
+    });
+
+    masteryStatusLbl_ = new QLabel(levelCard);
+    masteryStatusLbl_->setProperty("muted", true);
+    masteryStatusLbl_->setStyleSheet("font-size:12px;");
+
+    masteryNextBtn_ = new QPushButton(QStringLiteral("▶"), levelCard);
+    masteryNextBtn_->setProperty("chip", true);
+    masteryNextBtn_->setFixedWidth(28);
+    masteryNextBtn_->setCursor(Qt::PointingHandCursor);
+    connect(masteryNextBtn_, &QPushButton::clicked, this, [this]() {
+        if (mastery_.setActiveTier(mastery_.activeTierIndex() + 1)) {
+            roundPromptCount_ = 0;
+            roundFirstTryHits_ = 0;
+            roundReactionSumMs_ = 0.0;
+            refreshMasteryUi();
+            nextQuestion();
+        }
+    });
+
+    mastRow->addWidget(masteryToggleBtn_);
+    mastRow->addWidget(masteryPrevBtn_);
+    mastRow->addWidget(masteryStatusLbl_, 1);
+    mastRow->addWidget(masteryNextBtn_);
+    cardV->addLayout(mastRow);
+
     leftCol->addWidget(levelCard);
 
     drillStaff_ = new DrillStaffWidget(this);
@@ -215,7 +269,45 @@ void SightReadingPage::setTheme(UiTheme theme) {
     if (drillStaff_) drillStaff_->setTheme(theme);
     if (autoHintSwitch_) autoHintSwitch_->setTheme(theme);
     if (showLabelSwitch_) showLabelSwitch_->setTheme(theme);
+    refreshMasteryUi();
     refreshStatsUi();
+}
+
+void SightReadingPage::setMasteryFilePath(const QString& filePath) {
+    masteryFilePath_ = filePath;
+    mastery_.loadFromFile(filePath.toStdWString());
+    refreshMasteryUi();
+    nextQuestion();
+}
+
+void SightReadingPage::refreshMasteryUi() {
+    if (!masteryToggleBtn_ || !masteryStatusLbl_) return;
+    masteryToggleBtn_->setText(masteryModeEnabled_
+        ? QStringLiteral("🏆 五度圈渐进闯关：开启")
+        : QStringLiteral("🏆 五度圈渐进闯关：关闭"));
+    masteryToggleBtn_->setProperty("active", masteryModeEnabled_);
+    masteryToggleBtn_->style()->unpolish(masteryToggleBtn_);
+    masteryToggleBtn_->style()->polish(masteryToggleBtn_);
+
+    const auto& tier = mastery_.activeTier();
+    const auto& prog = mastery_.progressForTier(tier.tierIndex);
+    masteryPrevBtn_->setEnabled(masteryModeEnabled_ && tier.tierIndex > 0);
+    masteryNextBtn_->setEnabled(masteryModeEnabled_ && tier.tierIndex < mastery_.unlockedTier());
+
+    if (masteryModeEnabled_) {
+        masteryStatusLbl_->setText(
+            QStringLiteral("Lv.%1/%2 %3 · %4 · 目标 %5 BPM · 达标 %6/%7 · 本轮 %8/10")
+                .arg(tier.tierIndex + 1)
+                .arg(mastery_.tierCount())
+                .arg(QString::fromStdWString(tier.keyLabel))
+                .arg(QString::fromStdWString(tier.rhythmLabel))
+                .arg(mastery_.currentTargetBpm())
+                .arg(prog.consecutivePasses)
+                .arg(tier.requiredStreak)
+                .arg(roundPromptCount_));
+    } else {
+        masteryStatusLbl_->setText(QStringLiteral("自由自选难度模式（开启闯关后按五度圈自动解锁调号与提速）"));
+    }
 }
 
 void SightReadingPage::setActivePage(bool active) {
@@ -334,7 +426,10 @@ void SightReadingPage::playCurrentEarPrompt(bool withRefC4) {
 void SightReadingPage::generateRhythmPattern() {
     rhythmPattern_.clear();
     rhythmRunning_ = false;
-    rhythmBpm_ = (levelIndex_ == 0) ? 84 : 88;
+    int effLvl = masteryModeEnabled_
+        ? std::clamp(mastery_.activeTier().rhythmComplexity, 0, 2)
+        : levelIndex_;
+    rhythmBpm_ = masteryModeEnabled_ ? mastery_.currentTargetBpm() : ((levelIndex_ == 0) ? 84 : 88);
 
     static const std::vector<std::vector<std::pair<double, bool>>> kLv1 = {
         {{1,false},{1,false},{1,false},{1,false}},
@@ -358,7 +453,7 @@ void SightReadingPage::generateRhythmPattern() {
         {{1,false},{0.5,false},{0.5,false},{1,true},{1,false}}
     };
 
-    const auto& pool = (levelIndex_ == 0) ? kLv1 : (levelIndex_ == 1 ? kLv2 : kLv3);
+    const auto& pool = (effLvl == 0) ? kLv1 : (effLvl == 1 ? kLv2 : kLv3);
     size_t idx = std::uniform_int_distribution<size_t>(0, pool.size() - 1)(rng_);
     double beat = 0.0;
     for (const auto& item : pool[idx]) {
@@ -454,8 +549,18 @@ void SightReadingPage::nextQuestion() {
         return;
     }
 
-    // SightReading Mode (Lv.1 .. Lv.5)
-    if (levelIndex_ == 0) {
+    // SightReading Mode: Circle-of-Fifths Mastery Mode OR manual Lv.1..Lv.5
+    if (masteryModeEnabled_) {
+        const auto& tier = mastery_.activeTier();
+        int loMidi = (tier.tierIndex == 0) ? 53 : (tier.tierIndex <= 2 ? 48 : 43);
+        int hiMidi = (tier.tierIndex == 0) ? 67 : (tier.tierIndex <= 2 ? 74 : 79);
+        auto pool = mastery_.activeTierScaleMidiNotes(loMidi, hiMidi);
+        if (pool.empty()) pool = collectWhiteKeys(53, 67);
+        int note = pickWeightedSingle(pool);
+        q.targetNotes = { note };
+        q.preferFlats = (tier.keyFifths < 0);
+        q.forceBassClef = (note == 60) ? (std::uniform_int_distribution<int>(0, 1)(rng_) == 1) : (note < 60);
+    } else if (levelIndex_ == 0) {
         std::vector<int> pool = { 53, 55, 57, 59, 60, 62, 64, 65, 67 };
         int note = pickWeightedSingle(pool);
         q.targetNotes = { note };
@@ -592,6 +697,12 @@ void SightReadingPage::onKeyStatesUpdated(const std::array<KeyVisualState, 128>&
             totalCompleted_++;
             if (score >= 85) { totalFirstTryCorrect_++; currentCombo_++; } else { currentCombo_ = 0; }
             totalSuccessReactionMs_ += avgMs;
+            if (masteryModeEnabled_) {
+                auto outcome = mastery_.recordRoundResult(hits, std::max(1, totalNotes + rhythmExtraTaps_), avgMs);
+                if (!masteryFilePath_.isEmpty()) mastery_.saveToFile(masteryFilePath_.toStdWString());
+                refreshMasteryUi();
+                emit statusNotice(QString::fromStdWString(outcome.message), !outcome.passedRound);
+            }
             refreshStatsUi();
             drillStaff_->setRhythmScene(
                 rhythmPattern_, false, 0, 4.0,
@@ -695,6 +806,21 @@ void SightReadingPage::recordSuccess() {
                     .arg(reactMs / 1000.0, 0, 'f', 2);
     }
     drillStaff_->showSuccess(okMsg);
+    if (masteryModeEnabled_ && drillMode_ == DrillMode::SightReading) {
+        roundPromptCount_++;
+        roundReactionSumMs_ += reactMs;
+        if (!currentQuestionHadMistake_) roundFirstTryHits_++;
+        if (roundPromptCount_ >= 10) {
+            double avgResp = roundReactionSumMs_ / 10.0;
+            auto outcome = mastery_.recordRoundResult(roundFirstTryHits_, 10, avgResp);
+            roundPromptCount_ = 0;
+            roundFirstTryHits_ = 0;
+            roundReactionSumMs_ = 0.0;
+            if (!masteryFilePath_.isEmpty()) mastery_.saveToFile(masteryFilePath_.toStdWString());
+            emit statusNotice(QString::fromStdWString(outcome.message), !outcome.passedRound);
+        }
+        refreshMasteryUi();
+    }
     refreshStatsUi();
 
     waitingAdvance_ = true;

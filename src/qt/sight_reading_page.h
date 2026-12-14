@@ -2,6 +2,7 @@
 
 #include "midi_input.h"
 #include "music_theory.h"
+#include "sight_reading_mastery.h"
 #include "theme_tokens.h"
 #include "theory_guide_page.h"
 
@@ -53,6 +54,7 @@ public:
 
     void setTheme(UiTheme theme);
     void setActivePage(bool active);
+    void setMasteryFilePath(const QString& filePath);
     void onKeyStatesUpdated(const std::array<KeyVisualState, 128>& keys, float dt);
 
 signals:
@@ -60,6 +62,7 @@ signals:
     void audioDemoRequested(const std::vector<DemoNoteEvent>& events);
     void rhythmClickRequested(bool accented);
     void noteMistakeRecorded(int midiNote);
+    void statusNotice(const QString& msg, bool isWarning = false);
 
 private:
     void buildUi();
@@ -75,12 +78,21 @@ private:
     void recordMistake(int wrongNote);
     void resetStats();
     void refreshStatsUi();
+    void refreshMasteryUi();
     void clearHintIfNeeded();
 
     UiTheme theme_ = UiTheme::ObsidianDark;
     bool isActivePage_ = false;
     DrillMode drillMode_ = DrillMode::SightReading;
     int levelIndex_ = 0;
+
+    // Progressive Circle-of-Fifths Mastery Mode (Phase 2B)
+    SightReadingMasteryEngine mastery_;
+    QString masteryFilePath_;
+    bool masteryModeEnabled_ = true;
+    int roundPromptCount_ = 0;
+    int roundFirstTryHits_ = 0;
+    double roundReactionSumMs_ = 0.0;
 
     // Sight-reading & Ear-training state
     SightReadingQuestion currentQ_;
@@ -119,6 +131,10 @@ private:
     // UI widgets
     std::array<QPushButton*, 3> modeBtns_{};
     std::array<QPushButton*, 5> levelBtns_{};
+    QPushButton* masteryToggleBtn_ = nullptr;
+    QPushButton* masteryPrevBtn_ = nullptr;
+    QPushButton* masteryNextBtn_ = nullptr;
+    QLabel* masteryStatusLbl_ = nullptr;
     QPushButton* earRefBtn_ = nullptr;
     QPushButton* earReplayBtn_ = nullptr;
     QPushButton* rhythmStartBtn_ = nullptr;

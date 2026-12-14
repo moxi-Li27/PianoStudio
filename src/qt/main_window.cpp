@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "clips_notes_drawer.h"
 #include "hardware_settings_dialog.h"
 #include "overlay_drawer.h"
 #include "practice_settings_popover.h"
@@ -150,9 +151,11 @@ void PianoMainWindow::buildUi() {
     stageStack_->addWidget(freePlayPage_);
 
     waterfallPage_ = new WaterfallPage(songLibrary_, root);
+    waterfallPage_->setBookmarksFilePath(projectDir + "/practice_bookmarks.txt");
     stageStack_->addWidget(waterfallPage_);
 
     sightReadingPage_ = new SightReadingPage(root);
+    sightReadingPage_->setMasteryFilePath(projectDir + "/sight_mastery.txt");
     stageStack_->addWidget(sightReadingPage_);
     vbox->addWidget(stageStack_, 1);
 
@@ -225,6 +228,73 @@ void PianoMainWindow::buildUi() {
     connect(practicePopover_, &PracticeSettingsPopover::pedalPageTurnToggled, this, [this](bool on) {
         if (waterfallPage_) waterfallPage_->setPedalPageTurn(on);
     });
+    connect(practicePopover_, &PracticeSettingsPopover::transposeStepRequested, this, [this](int delta) {
+        if (waterfallPage_) waterfallPage_->stepTranspose(delta);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::transposeResetRequested, this, [this]() {
+        if (waterfallPage_) waterfallPage_->resetTranspose();
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::swapHandsToggled, this, [this](bool on) {
+        if (waterfallPage_) waterfallPage_->setSwapHands(on);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::trackAssignmentCycleRequested, this, [this](int idx) {
+        if (waterfallPage_) waterfallPage_->cycleTrackAssignment(idx);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::accompanimentVolumeChanged, this, [this](int pct) {
+        if (waterfallPage_) waterfallPage_->setAccompanimentVolumePct(pct);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::showNoteNamesToggled, this, [this](bool on) {
+        if (waterfallPage_) waterfallPage_->setShowNoteNames(on);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::showBeatCountsToggled, this, [this](bool on) {
+        if (waterfallPage_) waterfallPage_->setShowBeatCounts(on);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::showHeatmapToggled, this, [this](bool on) {
+        if (waterfallPage_) waterfallPage_->setShowHeatmap(on);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::showLyricsToggled, this, [this](bool on) {
+        if (waterfallPage_) waterfallPage_->setShowLyricsAndSections(on);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::openClipsNotesDrawerRequested, this, &PianoMainWindow::openClipsNotesDrawer);
+
+    clipsNotesDrawer_ = new ClipsNotesDrawer(this);
+    clipsNotesDrawer_->hide();
+    connect(clipsNotesDrawer_, &ClipsNotesDrawer::applyWeakLoopRequested, this, [this](int s, int e, int spd) {
+        if (overlayDrawer_) overlayDrawer_->closeDrawer();
+        if (waterfallPage_) waterfallPage_->applyWeakLoop(s, e, spd);
+    });
+    connect(clipsNotesDrawer_, &ClipsNotesDrawer::analyzeRecordingHeatmapRequested, this, [this]() {
+        if (waterfallPage_) {
+            waterfallPage_->analyzeRecordingForHeatmap(recorder_.getEventsCopy(), audio_.getMetronomeState().bpm);
+            waterfallPage_->syncClipsNotesDrawer(clipsNotesDrawer_);
+        }
+    });
+    connect(clipsNotesDrawer_, &ClipsNotesDrawer::addClipRequested, this, [this](const QString& name, int s, int e, int spd) {
+        if (waterfallPage_) {
+            waterfallPage_->addBookmarkClip(name, s, e, spd);
+            waterfallPage_->syncClipsNotesDrawer(clipsNotesDrawer_);
+        }
+    });
+    connect(clipsNotesDrawer_, &ClipsNotesDrawer::activateClipRequested, this, [this](int s, int e, int spd) {
+        if (overlayDrawer_) overlayDrawer_->closeDrawer();
+        if (waterfallPage_) waterfallPage_->activateBookmarkClip(s, e, spd);
+    });
+    connect(clipsNotesDrawer_, &ClipsNotesDrawer::removeClipRequested, this, [this](const std::string& id) {
+        if (waterfallPage_) {
+            waterfallPage_->removeBookmarkClip(id);
+            waterfallPage_->syncClipsNotesDrawer(clipsNotesDrawer_);
+        }
+    });
+    connect(clipsNotesDrawer_, &ClipsNotesDrawer::saveMeasureNoteRequested, this, [this](int m, const QString& txt) {
+        if (waterfallPage_) {
+            waterfallPage_->saveMeasureNote(m, txt);
+            waterfallPage_->syncClipsNotesDrawer(clipsNotesDrawer_);
+        }
+    });
+    connect(clipsNotesDrawer_, &ClipsNotesDrawer::jumpToMeasureRequested, this, [this](int m) {
+        if (overlayDrawer_) overlayDrawer_->closeDrawer();
+        if (waterfallPage_) waterfallPage_->jumpToMeasure(m);
+    });
 
     freeAssistPopover_ = buildFreePlayAssistPopover();
 
@@ -239,6 +309,7 @@ void PianoMainWindow::buildUi() {
     connect(sightReadingPage_, &SightReadingPage::noteMistakeRecorded, this, [this](int midi) {
         if (midi >= 21 && midi <= 108) noteErrorCounts_[midi]++;
     });
+    connect(sightReadingPage_, &SightReadingPage::statusNotice, this, &PianoMainWindow::showNotice);
 
     connect(waterfallPage_, &WaterfallPage::hintNotesChanged, this, [this](const std::vector<int>& notes) {
         if (pianoWidget_ && activeTab_ == 1) pianoWidget_->setHintNotes(notes);
@@ -463,6 +534,15 @@ QWidget* PianoMainWindow::buildTopHeaderBar() {
         if (waterfallPage_) waterfallPage_->setViewMode(PracticeViewMode::FullSheetScore);
     });
 
+    viewRollingBtn_ = new QPushButton(QStringLiteral("滚谱"), viewSegment_);
+    viewRollingBtn_->setProperty("seg", true);
+    viewRollingBtn_->setFocusPolicy(Qt::NoFocus);
+    viewRollingBtn_->setCursor(Qt::PointingHandCursor);
+    viewRollingBtn_->setToolTip(QStringLiteral("横版单行连续滚谱模式"));
+    connect(viewRollingBtn_, &QPushButton::clicked, this, [this]() {
+        if (waterfallPage_) waterfallPage_->setViewMode(PracticeViewMode::HorizontalRolling);
+    });
+
     viewWaterfallBtn_ = new QPushButton(QStringLiteral("瀑布流"), viewSegment_);
     viewWaterfallBtn_->setProperty("seg", true);
     viewWaterfallBtn_->setFocusPolicy(Qt::NoFocus);
@@ -472,6 +552,7 @@ QWidget* PianoMainWindow::buildTopHeaderBar() {
     });
 
     vLay->addWidget(viewSheetBtn_);
+    vLay->addWidget(viewRollingBtn_);
     vLay->addWidget(viewWaterfallBtn_);
     hbox->addWidget(viewSegment_);
 
@@ -745,6 +826,7 @@ void PianoMainWindow::applyTheme(UiTheme theme) {
     if (theoryGuidePage_)  theoryGuidePage_->setTheme(theme);
     if (pianoWidget_)      pianoWidget_->setTheme(theme);
     if (overlayDrawer_)    overlayDrawer_->setTheme(theme);
+    if (clipsNotesDrawer_) clipsNotesDrawer_->setTheme(theme);
     if (practicePopover_)  practicePopover_->setTheme(theme);
     if (freeAssistPopover_) {
         const auto pal = getPalette(theme);
@@ -821,15 +903,21 @@ void PianoMainWindow::updatePracticeControlsUi() {
             ? QStringLiteral("跟速")
             : QString("%1%").arg(waterfallPage_->speedPercent()));
     }
-    if (viewSheetBtn_ && viewWaterfallBtn_) {
-        const bool isSheet = (waterfallPage_->viewMode() == PracticeViewMode::FullSheetScore);
-        viewSheetBtn_->setProperty("active", isSheet);
-        viewWaterfallBtn_->setProperty("active", !isSheet);
+    if (viewSheetBtn_ && viewRollingBtn_ && viewWaterfallBtn_) {
+        const auto vm = waterfallPage_->viewMode();
+        viewSheetBtn_->setProperty("active", vm == PracticeViewMode::FullSheetScore);
+        viewRollingBtn_->setProperty("active", vm == PracticeViewMode::HorizontalRolling);
+        viewWaterfallBtn_->setProperty("active", vm == PracticeViewMode::WaterfallOnly);
         viewSheetBtn_->style()->unpolish(viewSheetBtn_); viewSheetBtn_->style()->polish(viewSheetBtn_);
+        viewRollingBtn_->style()->unpolish(viewRollingBtn_); viewRollingBtn_->style()->polish(viewRollingBtn_);
         viewWaterfallBtn_->style()->unpolish(viewWaterfallBtn_); viewWaterfallBtn_->style()->polish(viewWaterfallBtn_);
     }
     if (practicePopover_ && practicePopover_->isVisible()) {
         practicePopover_->syncState(waterfallPage_->practiceSettingsSnapshot());
+    }
+    if (clipsNotesDrawer_ && overlayDrawer_ && overlayDrawer_->isOpen() &&
+        overlayDrawer_->currentContent() == clipsNotesDrawer_) {
+        waterfallPage_->syncClipsNotesDrawer(clipsNotesDrawer_);
     }
 }
 

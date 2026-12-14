@@ -1,9 +1,14 @@
 #pragma once
 
 #include "midi_input.h"
+#include "practice_analytics.h"
+#include "practice_bookmarks.h"
 #include "practice_engine.h"
 #include "practice_settings_popover.h"
+#include "recorder.h"
+#include "rolling_score_widget.h"
 #include "sheet_music_widget.h"
+#include "sheet_overlay_layer.h"
 #include "song_library.h"
 #include "theme_tokens.h"
 
@@ -16,12 +21,14 @@ class QStackedWidget;
 
 namespace piano::qtui {
 
+class ClipsNotesDrawer;
 class WaterfallCpuCanvas;
 class WaterfallGpuCanvas;
 
 enum class PracticeViewMode {
-    WaterfallOnly  = 0, // 瀑布流模式
-    FullSheetScore = 1  // 整曲五线谱跟弹（纸谱全览）
+    WaterfallOnly     = 0, // 瀑布流模式
+    FullSheetScore    = 1, // 整曲五线谱跟弹（纸谱全览）
+    HorizontalRolling = 2  // 横版单行连续滚谱模式
 };
 
 class WaterfallPage : public QWidget {
@@ -69,6 +76,27 @@ public:
     void setTwoPageSpread(bool enabled);
     void setPedalPageTurn(bool enabled);
 
+    // Phase 2B micro-controls, overlays, bookmarks & weak-measure heatmap
+    void setBookmarksFilePath(const QString& path);
+    void stepTranspose(int deltaSemitones);
+    void resetTranspose();
+    void setSwapHands(bool swap);
+    void cycleTrackAssignment(int trackIndex);
+    void setAccompanimentVolumePct(int pct);
+    void setShowNoteNames(bool on);
+    void setShowBeatCounts(bool on);
+    void setShowHeatmap(bool on);
+    void setShowLyricsAndSections(bool on);
+
+    void applyWeakLoop(int startMeasure, int endMeasure, int startSpeedPct);
+    void analyzeRecordingForHeatmap(const std::vector<RecordedMidiEvent>& recEvents, int bpm);
+    void addBookmarkClip(const QString& name, int startMeasure, int endMeasure, int targetSpeedPct);
+    void activateBookmarkClip(int startMeasure, int endMeasure, int targetSpeedPct);
+    void removeBookmarkClip(const std::string& clipId);
+    void saveMeasureNote(int measureIdx, const QString& text);
+    void jumpToMeasure(int measureIdx);
+    void syncClipsNotesDrawer(ClipsNotesDrawer* drawer) const;
+
     // Read-only state queries for top bar & popover sync
     int currentSongIndex() const { return currentSongIndex_; }
     bool isPlaying() const { return engine_.isPlaying(); }
@@ -98,9 +126,22 @@ private:
     void updateInfoStrip();
     double defaultStartBeatForView() const;
     void syncActiveWaterfallCanvas();
+    void rebuildDerivedSongAndOverlays(bool preservePosition = true);
+    void refreshOverlayConfig();
 
     SongLibrary& library_;
     PracticeEngine engine_;
+    SongData baseSong_{};
+    SongData displaySong_{}; // Reassigned + transposed copy for zero-drift sheet & rolling score display
+    std::vector<TrackHandAssignment> trackRules_;
+    bool swapHands_ = false;
+    int accompanimentVolPct_ = 100;
+
+    PracticeBookmarkStore bookmarks_;
+    QString bookmarksFilePath_;
+    SheetOverlayConfig overlayCfg_{};
+    std::vector<MeasureHeatmapCell> activeHeatmap_;
+    bool heatmapFromRecording_ = false;
     UiTheme theme_ = UiTheme::ObsidianDark;
     bool isActivePage_ = false;
     bool showSolfege_ = false;
@@ -131,6 +172,7 @@ private:
     QLabel* progressLbl_ = nullptr;
 
     SheetMusicWidget* sheetWidget_ = nullptr;
+    RollingScoreWidget* rollingWidget_ = nullptr;
     QStackedWidget* waterfallStack_ = nullptr;
     WaterfallGpuCanvas* gpuCanvas_ = nullptr;
     WaterfallCpuCanvas* cpuCanvas_ = nullptr;

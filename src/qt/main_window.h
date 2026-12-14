@@ -28,8 +28,9 @@ class QTimer;
 
 namespace piano::qtui {
 
-class OverlayDrawer;
+class ClipsNotesDrawer;
 class HardwareSettingsDialog;
+class OverlayDrawer;
 class PracticeSettingsPopover;
 class SongLibraryDrawer;
 class ToastBanner;
@@ -73,6 +74,7 @@ private:
     // Drawers, popovers & menus
     void openSongLibraryDrawer();
     void openTheoryGuideDrawer();
+    void openClipsNotesDrawer();
     void showPracticeSettingsPopover();
     void showFreePlayAssistPopover();
     void showConnectPianoMenu(const QPoint& globalPos);
@@ -154,6 +156,7 @@ private:
 
     QFrame* viewSegment_ = nullptr;
     QPushButton* viewSheetBtn_ = nullptr;
+    QPushButton* viewRollingBtn_ = nullptr;
     QPushButton* viewWaterfallBtn_ = nullptr;
     QPushButton* connectPianoBtn_ = nullptr;
     QPushButton* themeBtn_ = nullptr;
@@ -178,6 +181,7 @@ private:
 
     OverlayDrawer* overlayDrawer_ = nullptr;
     SongLibraryDrawer* songLibraryDrawer_ = nullptr;
+    ClipsNotesDrawer* clipsNotesDrawer_ = nullptr;
     PracticeSettingsPopover* practicePopover_ = nullptr;
     QFrame* freeAssistPopover_ = nullptr;
 
