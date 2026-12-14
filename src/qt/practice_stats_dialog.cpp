@@ -1,13 +1,12 @@
 #include "practice_stats_dialog.h"
 #include "music_theory.h"
 
-#include "ElaPushButton.h"
-
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QProgressBar>
+#include <QPushButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -373,14 +372,15 @@ PracticeStatsDialog::PracticeStatsDialog(const PracticeStatsSnapshot& snap,
 
     // Footer buttons
     auto* foot = new QHBoxLayout();
-    auto* resetBtn = new ElaPushButton(QStringLiteral("清空错音热力图"), this);
+    auto* resetBtn = new QPushButton(QStringLiteral("清空错音热力图"), this);
     resetBtn->setFixedWidth(130);
     resetBtn->setEnabled(!ranked.empty());
     connect(resetBtn, &QPushButton::clicked, this, [this]() {
         emit resetMistakesRequested();
         accept();
     });
-    auto* closeBtn = new ElaPushButton(QStringLiteral("完成"), this);
+    auto* closeBtn = new QPushButton(QStringLiteral("完成"), this);
+    closeBtn->setProperty("accent", true);
     closeBtn->setFixedWidth(96);
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
     foot->addWidget(resetBtn);

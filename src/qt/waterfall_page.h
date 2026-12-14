@@ -13,7 +13,6 @@
 class QLabel;
 class QPushButton;
 class QSlider;
-class ElaToggleSwitch;
 
 namespace piano::qtui {
 

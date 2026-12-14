@@ -1,6 +1,6 @@
 #include "song_library.h"
 
-#include <zlib.h>
+#include "miniz.h"
 
 #include <algorithm>
 #include <cmath>
@@ -228,78 +228,33 @@ bool SongLibrary::loadExternalMusicXml(const std::wstring& filePath, SongData& o
     std::string xml;
     // Detect ZIP-compressed .mxl (PK\x03\x04)
     if (raw[0] == 'P' && raw[1] == 'K' && raw[2] == 0x03 && raw[3] == 0x04) {
-        auto rd16 = [](const uint8_t* p) -> uint16_t { return static_cast<uint16_t>(p[0] | (p[1] << 8)); };
-        auto rd32 = [](const uint8_t* p) -> uint32_t {
-            return static_cast<uint32_t>(p[0] | (p[1] << 8) | (p[2] << 16) | (p[3] << 24));
-        };
-        // Find End of Central Directory (PK\x05\x06)
-        size_t eocd = std::string::npos;
-        size_t minSearch = (raw.size() > 65560) ? (raw.size() - 65560) : 0;
-        for (size_t i = raw.size() - 22; i >= minSearch; --i) {
-            if (raw[i] == 'P' && raw[i + 1] == 'K' && raw[i + 2] == 0x05 && raw[i + 3] == 0x06) {
-                eocd = i;
-                break;
-            }
-            if (i == 0) break;
-        }
-        if (eocd == std::string::npos) {
+        mz_zip_archive zip{};
+        if (!mz_zip_reader_init_mem(&zip, raw.data(), raw.size(), 0)) {
             outError = L"无法解析 .mxl 压缩包结构";
             return false;
         }
-        uint16_t cdCount = rd16(raw.data() + eocd + 10);
-        uint32_t cdOffset = rd32(raw.data() + eocd + 16);
-        size_t p = cdOffset;
         std::string bestXml;
-        for (uint16_t idx = 0; idx < cdCount && p + 46 <= raw.size(); ++idx) {
-            if (raw[p] != 'P' || raw[p + 1] != 'K' || raw[p + 2] != 0x01 || raw[p + 3] != 0x02) break;
-            uint16_t method = rd16(raw.data() + p + 10);
-            uint32_t compSize = rd32(raw.data() + p + 20);
-            uint32_t uncompSize = rd32(raw.data() + p + 24);
-            uint16_t nameLen = rd16(raw.data() + p + 28);
-            uint16_t extraLen = rd16(raw.data() + p + 30);
-            uint16_t commLen = rd16(raw.data() + p + 32);
-            uint32_t locOff = rd32(raw.data() + p + 42);
-            if (p + 46 + nameLen > raw.size()) break;
-            std::string entryName(reinterpret_cast<const char*>(raw.data() + p + 46), nameLen);
-            p += 46 + nameLen + extraLen + commLen;
-
-            std::string lowName = toLowerAscii(entryName);
+        mz_uint numFiles = mz_zip_reader_get_num_files(&zip);
+        for (mz_uint idx = 0; idx < numFiles; ++idx) {
+            mz_zip_archive_file_stat st{};
+            if (!mz_zip_reader_file_stat(&zip, idx, &st) || st.m_is_directory) continue;
+            std::string lowName = toLowerAscii(st.m_filename);
             if (lowName.find("meta-inf/") != std::string::npos) continue;
             if (lowName.size() < 4) continue;
             bool isXmlEntry = (lowName.rfind(".xml") == lowName.size() - 4) ||
-                              (lowName.rfind(".musicxml") == lowName.size() - 9);
+                              (lowName.size() >= 9 && lowName.rfind(".musicxml") == lowName.size() - 9);
             if (!isXmlEntry) continue;
 
-            if (locOff + 30 > raw.size()) continue;
-            uint16_t lNameLen = rd16(raw.data() + locOff + 26);
-            uint16_t lExtraLen = rd16(raw.data() + locOff + 28);
-            size_t dataOff = static_cast<size_t>(locOff) + 30 + lNameLen + lExtraLen;
-            if (dataOff + compSize > raw.size()) continue;
-
-            std::string extracted;
-            if (method == 0) {
-                extracted.assign(reinterpret_cast<const char*>(raw.data() + dataOff), compSize);
-            } else if (method == 8) {
-                extracted.resize(std::max<size_t>(uncompSize, 1024));
-                z_stream zs{};
-                zs.next_in = const_cast<Bytef*>(raw.data() + dataOff);
-                zs.avail_in = compSize;
-                if (inflateInit2(&zs, -MAX_WBITS) == Z_OK) {
-                    int ret = Z_OK;
-                    size_t totalOut = 0;
-                    while (ret == Z_OK) {
-                        if (totalOut >= extracted.size()) extracted.resize(extracted.size() * 2);
-                        zs.next_out = reinterpret_cast<Bytef*>(extracted.data() + totalOut);
-                        zs.avail_out = static_cast<uInt>(extracted.size() - totalOut);
-                        ret = inflate(&zs, Z_NO_FLUSH);
-                        totalOut = zs.total_out;
-                    }
-                    inflateEnd(&zs);
-                    extracted.resize(totalOut);
+            size_t uncompSize = 0;
+            void* extracted = mz_zip_reader_extract_to_heap(&zip, idx, &uncompSize, 0);
+            if (extracted) {
+                if (uncompSize > bestXml.size()) {
+                    bestXml.assign(static_cast<const char*>(extracted), uncompSize);
                 }
+                mz_free(extracted);
             }
-            if (extracted.size() > bestXml.size()) bestXml = std::move(extracted);
         }
+        mz_zip_reader_end(&zip);
         if (bestXml.empty()) {
             outError = L".mxl 压缩包中未找到主乐谱 XML";
             return false;
@@ -774,8 +729,8 @@ bool SongLibrary::loadExternalMidi(const std::wstring& filePath, SongData& outSo
 void SongLibrary::buildCurriculum() {
     // MIDI note constants for clean, bug-free engraving
     constexpr int E2 = 40, G2 = 43, A2 = 45, B2 = 47;
-    constexpr int C3 = 48, D3 = 50, E3 = 52, F3 = 53, Fs3 = 54, G3 = 55, Gs3 = 56, A3 = 57, B3 = 59;
-    constexpr int C4 = 60, D4 = 62, Ds4 = 63, E4 = 64, F4 = 65, Fs4 = 66, G4 = 67, Gs4 = 68, A4 = 69, B4 = 71;
+    constexpr int C3 = 48, D3 = 50, E3 = 52, F3 = 53, G3 = 55, Gs3 = 56, A3 = 57, B3 = 59;
+    constexpr int C4 = 60, D4 = 62, E4 = 64, F4 = 65, Fs4 = 66, G4 = 67, Gs4 = 68, A4 = 69, B4 = 71;
     constexpr int C5 = 72, D5 = 74, Ds5 = 75, E5 = 76, F5 = 77, G5 = 79;
 
     // ------------------------------------------------------------------------

@@ -1,10 +1,7 @@
 #include "audio_settings_dialog.h"
 
-#include "ElaComboBox.h"
-#include "ElaPushButton.h"
-#include "ElaSlider.h"
-
 #include <QAbstractItemView>
+#include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -12,7 +9,9 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPushButton>
 #include <QSet>
+#include <QSlider>
 #include <QVBoxLayout>
 #include <cmath>
 
@@ -50,7 +49,7 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     form1->setContentsMargins(16, 16, 16, 16);
     form1->setSpacing(12);
 
-    sourceCombo_ = new ElaComboBox(card1);
+    sourceCombo_ = new QComboBox(card1);
     sourceCombo_->addItem(QStringLiteral("电钢 USB 原声直通（耳机插电脑，采集电钢线路输入）"));
     sourceCombo_->addItem(QStringLiteral("电脑本地音色（.sf2 采样 / 内置温暖钢琴，所有品牌通用）"));
     sourceCombo_->addItem(QStringLiteral("耳机直插钢琴（静默伴学：琴声直出耳机，电脑不回声）"));
@@ -62,44 +61,44 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     sourceHintLbl_->setStyleSheet("font-size:11px;");
     form1->addRow(QStringLiteral(""), sourceHintLbl_);
 
-    captureDeviceCombo_ = new ElaComboBox(card1);
+    captureDeviceCombo_ = new QComboBox(card1);
     captureDeviceCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     captureDeviceCombo_->setMinimumWidth(360);
     if (captureDeviceCombo_->view()) captureDeviceCombo_->view()->setMinimumWidth(440);
     form1->addRow(QStringLiteral("电钢线路输入"), captureDeviceCombo_);
 
-    driverCombo_ = new ElaComboBox(card1);
+    driverCombo_ = new QComboBox(card1);
     driverCombo_->addItem(QStringLiteral("WASAPI 共享（低延迟，不独占耳机）"));
     driverCombo_->addItem(QStringLiteral("WASAPI 独占（最低延迟 ~3ms）"));
     driverCombo_->addItem(QStringLiteral("ASIO4ALL v2（专业低延迟驱动）"));
     form1->addRow(QStringLiteral("音频驱动"), driverCombo_);
 
     auto* outRow = new QHBoxLayout();
-    outputDeviceCombo_ = new ElaComboBox(card1);
+    outputDeviceCombo_ = new QComboBox(card1);
     outputDeviceCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     outputDeviceCombo_->setMinimumWidth(360);
     if (outputDeviceCombo_->view()) outputDeviceCombo_->view()->setMinimumWidth(440);
-    asioPanelBtn_ = new ElaPushButton(QStringLiteral("ASIO 面板"), card1);
+    asioPanelBtn_ = new QPushButton(QStringLiteral("ASIO 面板"), card1);
     asioPanelBtn_->setFixedWidth(92);
     outRow->addWidget(outputDeviceCombo_, 1);
     outRow->addWidget(asioPanelBtn_);
     form1->addRow(QStringLiteral("输出耳机/设备"), outRow);
 
     auto* midiRow = new QHBoxLayout();
-    midiInputCombo_ = new ElaComboBox(card1);
+    midiInputCombo_ = new QComboBox(card1);
     midiInputCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    auto* rescanBtn = new ElaPushButton(QStringLiteral("重扫"), card1);
+    auto* rescanBtn = new QPushButton(QStringLiteral("重扫"), card1);
     rescanBtn->setFixedWidth(64);
     midiRow->addWidget(midiInputCombo_, 1);
     midiRow->addWidget(rescanBtn);
     form1->addRow(QStringLiteral("MIDI 键盘"), midiRow);
 
     auto* sfRow = new QHBoxLayout();
-    soundBankCombo_ = new ElaComboBox(card1);
+    soundBankCombo_ = new QComboBox(card1);
     soundBankCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     soundBankCombo_->setMinimumWidth(320);
     if (soundBankCombo_->view()) soundBankCombo_->view()->setMinimumWidth(400);
-    loadSf2Btn_ = new ElaPushButton(QStringLiteral("导入 .sf2"), card1);
+    loadSf2Btn_ = new QPushButton(QStringLiteral("导入 .sf2"), card1);
     loadSf2Btn_->setFixedWidth(92);
     sfRow->addWidget(soundBankCombo_, 1);
     sfRow->addWidget(loadSf2Btn_);
@@ -115,7 +114,7 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     form2->setSpacing(12);
 
     auto* volRow = new QHBoxLayout();
-    volumeSlider_ = new ElaSlider(Qt::Horizontal, card2);
+    volumeSlider_ = new QSlider(Qt::Horizontal, card2);
     volumeSlider_->setRange(0, 150);
     volumeValLbl_ = new QLabel(card2);
     volumeValLbl_->setFixedWidth(48);
@@ -125,7 +124,7 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     form2->addRow(QStringLiteral("主音量"), volRow);
 
     auto* revRow = new QHBoxLayout();
-    reverbSlider_ = new ElaSlider(Qt::Horizontal, card2);
+    reverbSlider_ = new QSlider(Qt::Horizontal, card2);
     reverbSlider_->setRange(0, 100);
     reverbValLbl_ = new QLabel(card2);
     reverbValLbl_->setFixedWidth(48);
@@ -135,12 +134,12 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     form2->addRow(QStringLiteral("音乐厅混响"), revRow);
 
     auto* exprRow = new QHBoxLayout();
-    velCurveCombo_ = new ElaComboBox(card2);
+    velCurveCombo_ = new QComboBox(card2);
     velCurveCombo_->addItem(QStringLiteral("轻柔（易弹响）"));
     velCurveCombo_->addItem(QStringLiteral("标准均衡"));
     velCurveCombo_->addItem(QStringLiteral("偏重（大动态）"));
 
-    transposeCombo_ = new ElaComboBox(card2);
+    transposeCombo_ = new QComboBox(card2);
     for (int t = -12; t <= 12; ++t) {
         transposeCombo_->addItem(t == 0 ? QStringLiteral("移调 0 (原调)")
                                         : QString("移调 %1%2 半音").arg(t > 0 ? "+" : "").arg(t),
@@ -156,7 +155,8 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     // Bottom close button
     auto* footRow = new QHBoxLayout();
     footRow->addStretch();
-    auto* closeBtn = new ElaPushButton(QStringLiteral("完成"), this);
+    auto* closeBtn = new QPushButton(QStringLiteral("完成"), this);
+    closeBtn->setProperty("accent", true);
     closeBtn->setFixedWidth(96);
     connect(closeBtn, &QPushButton::clicked, this, &QDialog::accept);
     footRow->addWidget(closeBtn);

@@ -23,10 +23,11 @@ class QLabel;
 class QPushButton;
 class QStackedWidget;
 class QTimer;
-class ElaToggleSwitch;
 
 namespace piano::qtui {
 
+class ToastBanner;
+class ToggleSwitch;
 class VelocityMeterWidget;
 
 class PianoMainWindow : public QMainWindow {
@@ -40,6 +41,7 @@ protected:
     void keyReleaseEvent(QKeyEvent* event) override;
     bool focusNextPrevChild(bool next) override;
     void changeEvent(QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
@@ -52,7 +54,6 @@ private:
     QWidget* buildPlaceholderPage(const QString& title, const QString& desc);
 
     void applyTheme(UiTheme theme);
-    void syncElaThemeColors(UiTheme theme);
     void applyWindowsTitleBarTheme(UiTheme theme);
     void switchTab(int index);
     void selectScaleHelper(int scaleIndex, bool announce = true);
@@ -150,9 +151,10 @@ private:
     VelocityMeterWidget* leftMeter_ = nullptr;
     VelocityMeterWidget* rightMeter_ = nullptr;
     QLabel* pedalLampLbl_ = nullptr;
-    ElaToggleSwitch* labelsSwitch_ = nullptr;
-    ElaToggleSwitch* solfegeSwitch_ = nullptr;
-    ElaToggleSwitch* animSwitch_ = nullptr;
+    ToggleSwitch* labelsSwitch_ = nullptr;
+    ToggleSwitch* solfegeSwitch_ = nullptr;
+    ToggleSwitch* animSwitch_ = nullptr;
+    ToastBanner* toastBanner_ = nullptr;
 
     QTimer* uiTimer_ = nullptr;
     QString lastChordSym_;

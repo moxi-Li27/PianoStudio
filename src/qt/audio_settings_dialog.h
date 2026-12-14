@@ -8,10 +8,10 @@
 #include <QDialog>
 #include <vector>
 
+class QComboBox;
 class QLabel;
-class ElaComboBox;
-class ElaSlider;
-class ElaPushButton;
+class QPushButton;
+class QSlider;
 
 namespace piano::qtui {
 
@@ -42,23 +42,23 @@ private:
     MidiInputManager& midi_;
     UiTheme theme_;
 
-    ElaComboBox* sourceCombo_ = nullptr;
+    QComboBox* sourceCombo_ = nullptr;
     QLabel* sourceHintLbl_ = nullptr;
-    ElaComboBox* captureDeviceCombo_ = nullptr;
-    ElaComboBox* driverCombo_ = nullptr;
-    ElaComboBox* outputDeviceCombo_ = nullptr;
-    ElaComboBox* midiInputCombo_ = nullptr;
-    ElaPushButton* asioPanelBtn_ = nullptr;
-    ElaComboBox* soundBankCombo_ = nullptr;
-    ElaPushButton* loadSf2Btn_ = nullptr;
+    QComboBox* captureDeviceCombo_ = nullptr;
+    QComboBox* driverCombo_ = nullptr;
+    QComboBox* outputDeviceCombo_ = nullptr;
+    QComboBox* midiInputCombo_ = nullptr;
+    QPushButton* asioPanelBtn_ = nullptr;
+    QComboBox* soundBankCombo_ = nullptr;
+    QPushButton* loadSf2Btn_ = nullptr;
     QLabel* latencyBadge_ = nullptr;
 
-    ElaSlider* volumeSlider_ = nullptr;
+    QSlider* volumeSlider_ = nullptr;
     QLabel* volumeValLbl_ = nullptr;
-    ElaSlider* reverbSlider_ = nullptr;
+    QSlider* reverbSlider_ = nullptr;
     QLabel* reverbValLbl_ = nullptr;
-    ElaComboBox* velCurveCombo_ = nullptr;
-    ElaComboBox* transposeCombo_ = nullptr;
+    QComboBox* velCurveCombo_ = nullptr;
+    QComboBox* transposeCombo_ = nullptr;
 
     std::vector<AudioDeviceInfo> cachedOutputs_;
     std::vector<AudioDeviceInfo> cachedCaptures_;

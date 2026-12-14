@@ -77,13 +77,15 @@ struct Sf2Bank {
 class PianoSynthEngine : public ISynthEngine {
 public:
     PianoSynthEngine();
-    ~PianoSynthEngine() override = default;
+    ~PianoSynthEngine() override;
 
     // Load a SoundFont 2 (.sf2) file (takes Acoustic Grand Piano preset 0:0 or first available)
     bool loadSoundFont(const std::wstring& filePath, std::wstring& outError);
     void unloadSoundFont();
     bool hasSoundFont() const;
     std::wstring loadedSoundFontPath() const;
+    void reclaimRetiredBanks();
+    size_t retiredBankCount() const;
 
     void setBuiltinTimbre(BuiltinTimbre timbre) { builtinTimbre_.store(static_cast<int>(timbre), std::memory_order_relaxed); }
     BuiltinTimbre builtinTimbre() const { return static_cast<BuiltinTimbre>(builtinTimbre_.load(std::memory_order_relaxed)); }
@@ -196,6 +198,8 @@ private:
     void triggerSustain(bool down);
     int allocateVoice();
     float applyVelocityCurve(uint8_t velocity) const;
+    void swapActiveBank(std::unique_ptr<Sf2Bank> nextBank);
+    void reclaimRetiredBanksLocked();
 
     std::atomic<int> sampleRate_{44100};
     std::atomic<float> masterVolume_{0.85f};
@@ -205,15 +209,24 @@ private:
     std::atomic<int> builtinTimbre_{static_cast<int>(BuiltinTimbre::WarmGrand)};
     std::atomic<int> activeVoices_{0};
 
-    // SPSC/MPSC lock-free-friendly ring buffer (MIDI thread + UI thread -> audio thread)
+    // Lock-free command ring buffer (MIDI thread + UI thread -> audio thread)
     std::mutex pushMutex_;
     std::array<SynthCmd, kCmdQueueSize> cmdQueue_{};
     std::atomic<int> cmdHead_{0};
     std::atomic<int> cmdTail_{0};
 
-    // Shared pointer swap for SF2 bank
-    mutable std::mutex bankMutex_;
-    std::shared_ptr<const Sf2Bank> activeBank_;
+    // Lock-free epoch-based SF2 bank publication & non-audio-thread retirement queue:
+    // Audio thread ONLY reads activeBankPtr_ (zero mutex, zero refcount, zero delete!).
+    struct RetiredBank {
+        std::unique_ptr<Sf2Bank> bank;
+        uint64_t retiredEpoch = 0;
+    };
+    mutable std::mutex bankMutex_; // Non-audio threads ONLY
+    std::unique_ptr<Sf2Bank> activeBankOwner_;
+    std::vector<RetiredBank> retiredBanks_;
+    std::atomic<const Sf2Bank*> activeBankPtr_{nullptr};
+    std::atomic<uint64_t> renderEpoch_{0}; // odd = inside render(), even = quiescent
+    const Sf2Bank* lastRenderedBank_ = nullptr; // audio-thread-only
 
     // Audio-thread-only state
     std::array<Voice, kMaxVoices> voices_{};

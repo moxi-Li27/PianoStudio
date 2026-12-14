@@ -13,11 +13,11 @@
 
 class QLabel;
 class QPushButton;
-class ElaToggleSwitch;
 
 namespace piano::qtui {
 
 class DrillStaffWidget;
+class ToggleSwitch;
 
 enum class DrillMode {
     SightReading = 0, // 看谱认音
@@ -129,8 +129,8 @@ private:
     QLabel* reactionValLbl_ = nullptr;
     QLabel* countValLbl_ = nullptr;
     QLabel* weakNotesLbl_ = nullptr;
-    ElaToggleSwitch* autoHintSwitch_ = nullptr;
-    ElaToggleSwitch* showLabelSwitch_ = nullptr;
+    ToggleSwitch* autoHintSwitch_ = nullptr;
+    ToggleSwitch* showLabelSwitch_ = nullptr;
 };
 
 } // namespace piano::qtui

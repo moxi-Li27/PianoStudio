@@ -1,0 +1,110 @@
+name: CI & Release
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build-msvc:
+    name: Windows MSVC + Qt 6 + CTest
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Qt 6 (MSVC 2022 64-bit)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.1'
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2022_64'
+          modules: 'qtsvg'
+          install-deps: 'false'
+
+      - name: Setup MSVC Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Configure CMake (MSVC + Ninja)
+        shell: pwsh
+        run: |
+          cmake -S . -B build_msvc -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_PREFIX_PATH="${{ env.Qt6_DIR }}" `
+            -DPIANOSTUDIO_BUILD_TESTS=ON
+
+      - name: Build PianoStudio & Tests
+        shell: pwsh
+        run: cmake --build build_msvc --parallel
+
+      - name: Run CTest Unit Tests
+        shell: pwsh
+        run: ctest --test-dir build_msvc --output-on-failure
+
+      - name: Deploy & Stage Windows Release Package
+        shell: pwsh
+        run: |
+          & "${{ env.Qt6_DIR }}\bin\windeployqt.exe" --release --no-translations --no-opengl-sw dist_qt\PianoStudio.exe
+          $stage = "release_stage\PianoStudio-win64"
+          New-Item -ItemType Directory -Path $stage, "$stage\songs", "$stage\recordings", "$stage\soundfonts" -Force | Out-Null
+          Copy-Item -Path "dist_qt\*" -Destination $stage -Recurse -Force
+          Copy-Item -Path "LICENSE", "README.md" -Destination $stage -Force
+          Copy-Item -Path "soundfonts\README.txt" -Destination "$stage\soundfonts\" -Force
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "ci" }
+          Compress-Archive -Path $stage -DestinationPath "PianoStudio-$tag-win64.zip" -CompressionLevel Optimal
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PianoStudio-msvc-win64
+          path: PianoStudio-*.zip
+
+  build-msys2:
+    name: Windows MSYS2 UCRT64 + Qt 6 + CTest
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 UCRT64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-svg
+            mingw-w64-ucrt-x86_64-gtest
+
+      - name: Configure, Build & Test (MSYS2 UCRT64)
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build_qt -G Ninja -DCMAKE_BUILD_TYPE=Release -DPIANOSTUDIO_BUILD_TESTS=ON
+          cmake --build build_qt --parallel
+          ctest --test-dir build_qt --output-on-failure
+
+  release:
+    name: Publish GitHub Release
+    needs: [ build-msvc, build-msys2 ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download MSVC Release Zip
+        uses: actions/download-artifact@v4
+        with:
+          name: PianoStudio-msvc-win64
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: PianoStudio-*.zip
+          generate_release_notes: true

@@ -1,8 +1,6 @@
 #include "main_window.h"
 #include "music_font.h"
 
-#include "ElaApplication.h"
-
 #include <QApplication>
 #include <QFont>
 #include <QIcon>
@@ -17,7 +15,6 @@ int main(int argc, char* argv[]) {
     app.setFont(QFont("Microsoft YaHei UI", 10));
 
     piano::qtui::MusicFont::init();
-    eApp->init();
 
     piano::qtui::PianoMainWindow win;
     win.show();

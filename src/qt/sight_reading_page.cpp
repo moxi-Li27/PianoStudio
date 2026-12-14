@@ -1,7 +1,6 @@
 #include "sight_reading_page.h"
 #include "music_font.h"
-
-#include "ElaToggleSwitch.h"
+#include "toggle_switch.h"
 
 #include <QFrame>
 #include <QGridLayout>
@@ -713,10 +712,10 @@ void SightReadingPage::buildUi() {
     optHdr->setProperty("sectionTitle", true);
     optLay->addWidget(optHdr);
 
-    auto addRow = [&](const QString& label, bool initVal, ElaToggleSwitch*& sw) {
+    auto addRow = [&](const QString& label, bool initVal, ToggleSwitch*& sw) {
         auto* row = new QHBoxLayout();
         auto* lbl = new QLabel(label, optCard);
-        sw = new ElaToggleSwitch(optCard);
+        sw = new ToggleSwitch(optCard);
         sw->setIsToggled(initVal);
         row->addWidget(lbl);
         row->addStretch();
@@ -726,11 +725,11 @@ void SightReadingPage::buildUi() {
     addRow(QStringLiteral("3秒未按自动亮琴键提示"), autoHintEnabled_, autoHintSwitch_);
     addRow(QStringLiteral("识谱显示音名与唱名"), showAnswerHintLabel_, showLabelSwitch_);
 
-    connect(autoHintSwitch_, &ElaToggleSwitch::toggled, this, [this](bool on) {
+    connect(autoHintSwitch_, &ToggleSwitch::toggled, this, [this](bool on) {
         autoHintEnabled_ = on;
         if (!on) clearHintIfNeeded();
     });
-    connect(showLabelSwitch_, &ElaToggleSwitch::toggled, this, [this](bool on) {
+    connect(showLabelSwitch_, &ToggleSwitch::toggled, this, [this](bool on) {
         showAnswerHintLabel_ = on;
         drillStaff_->setShowTargetLabel(on);
     });
@@ -744,6 +743,8 @@ void SightReadingPage::buildUi() {
 void SightReadingPage::setTheme(UiTheme theme) {
     theme_ = theme;
     if (drillStaff_) drillStaff_->setTheme(theme);
+    if (autoHintSwitch_) autoHintSwitch_->setTheme(theme);
+    if (showLabelSwitch_) showLabelSwitch_->setTheme(theme);
     refreshStatsUi();
 }
 

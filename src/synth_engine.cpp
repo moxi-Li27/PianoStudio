@@ -172,6 +172,13 @@ PianoSynthEngine::PianoSynthEngine() {
     reverbSampleRate_ = 44100;
 }
 
+PianoSynthEngine::~PianoSynthEngine() {
+    activeBankPtr_.store(nullptr, std::memory_order_seq_cst);
+    std::lock_guard<std::mutex> lock(bankMutex_);
+    activeBankOwner_.reset();
+    retiredBanks_.clear();
+}
+
 void PianoSynthEngine::setSampleRate(int sampleRate) {
     if (sampleRate < 8000 || sampleRate > 192000) return;
     sampleRate_.store(sampleRate, std::memory_order_release);
@@ -209,18 +216,17 @@ void PianoSynthEngine::allNotesOff() {
 }
 
 bool PianoSynthEngine::hasSoundFont() const {
-    std::lock_guard<std::mutex> lock(bankMutex_);
-    return activeBank_ != nullptr;
+    return activeBankPtr_.load(std::memory_order_acquire) != nullptr;
 }
 
 std::wstring PianoSynthEngine::loadedSoundFontPath() const {
     std::lock_guard<std::mutex> lock(bankMutex_);
-    return activeBank_ ? activeBank_->filePath : L"";
+    return activeBankOwner_ ? activeBankOwner_->filePath : L"";
 }
 
 std::wstring PianoSynthEngine::activeSoundName() const {
     std::lock_guard<std::mutex> lock(bankMutex_);
-    if (activeBank_) return L"SF2: " + activeBank_->name;
+    if (activeBankOwner_) return L"SF2: " + activeBankOwner_->name;
     switch (static_cast<BuiltinTimbre>(builtinTimbre_.load(std::memory_order_relaxed))) {
         case BuiltinTimbre::ElectricPiano: return L"内置 · 复古电钢琴 (Rhodes)";
         case BuiltinTimbre::ConcertOrgan:  return L"内置 · 音乐厅管风琴";
@@ -229,11 +235,45 @@ std::wstring PianoSynthEngine::activeSoundName() const {
     }
 }
 
-void PianoSynthEngine::unloadSoundFont() {
-    {
-        std::lock_guard<std::mutex> lock(bankMutex_);
-        activeBank_.reset();
+void PianoSynthEngine::swapActiveBank(std::unique_ptr<Sf2Bank> nextBank) {
+    std::lock_guard<std::mutex> lock(bankMutex_);
+    activeBankPtr_.store(nextBank.get(), std::memory_order_seq_cst);
+    if (activeBankOwner_) {
+        uint64_t snapEpoch = renderEpoch_.load(std::memory_order_seq_cst);
+        retiredBanks_.push_back(RetiredBank{ std::move(activeBankOwner_), snapEpoch });
     }
+    activeBankOwner_ = std::move(nextBank);
+    reclaimRetiredBanksLocked();
+}
+
+void PianoSynthEngine::reclaimRetiredBanksLocked() {
+    uint64_t curEpoch = renderEpoch_.load(std::memory_order_seq_cst);
+    auto it = retiredBanks_.begin();
+    while (it != retiredBanks_.end()) {
+        // Safe to destroy on non-audio thread iff audio thread was quiescent at retirement
+        // OR has exited the render() call that was active at retirement.
+        bool wasQuiescent = ((it->retiredEpoch & 1ULL) == 0ULL);
+        bool passedEpoch  = (curEpoch > it->retiredEpoch);
+        if (wasQuiescent || passedEpoch) {
+            it = retiredBanks_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void PianoSynthEngine::reclaimRetiredBanks() {
+    std::lock_guard<std::mutex> lock(bankMutex_);
+    reclaimRetiredBanksLocked();
+}
+
+size_t PianoSynthEngine::retiredBankCount() const {
+    std::lock_guard<std::mutex> lock(bankMutex_);
+    return retiredBanks_.size();
+}
+
+void PianoSynthEngine::unloadSoundFont() {
+    swapActiveBank(nullptr);
     allNotesOff();
 }
 
@@ -352,7 +392,7 @@ bool PianoSynthEngine::loadSoundFont(const std::wstring& filePath, std::wstring&
         }
     }
 
-    auto bank = std::make_shared<Sf2Bank>();
+    auto bank = std::make_unique<Sf2Bank>();
     bank->name = baseFileName(filePath);
     bank->filePath = filePath;
     size_t numSamples = smplBytes / 2;
@@ -514,10 +554,7 @@ bool PianoSynthEngine::loadSoundFont(const std::wstring& filePath, std::wstring&
         return false;
     }
 
-    {
-        std::lock_guard<std::mutex> lock(bankMutex_);
-        activeBank_ = std::move(bank);
-    }
+    swapActiveBank(std::move(bank));
     allNotesOff();
     return true;
 }
@@ -785,21 +822,34 @@ void PianoSynthEngine::processPendingCommands(const Sf2Bank* bank) {
 void PianoSynthEngine::render(float* interleavedStereo, int numFrames) {
     std::memset(interleavedStereo, 0, static_cast<size_t>(numFrames) * 2 * sizeof(float));
 
+    // Lock-free real-time epoch entry (even -> odd). Zero locks, zero allocs, zero frees!
+    struct ScopedRenderEpoch {
+        std::atomic<uint64_t>& epoch;
+        explicit ScopedRenderEpoch(std::atomic<uint64_t>& e) : epoch(e) {
+            epoch.fetch_add(1, std::memory_order_seq_cst);
+        }
+        ~ScopedRenderEpoch() {
+            epoch.fetch_add(1, std::memory_order_release);
+        }
+    } epochGuard(renderEpoch_);
+
     int sr = sampleRate_.load(std::memory_order_relaxed);
     if (sr != reverbSampleRate_) {
         reverb_.init(sr);
         reverbSampleRate_ = sr;
     }
 
-    // Keep shared_ptr alive for duration of render block without holding mutex
-    std::shared_ptr<const Sf2Bank> bankGuard;
-    {
-        std::unique_lock<std::mutex> lk(bankMutex_, std::try_to_lock);
-        if (lk.owns_lock()) {
-            bankGuard = activeBank_;
+    const Sf2Bank* bank = activeBankPtr_.load(std::memory_order_acquire);
+    if (bank != lastRenderedBank_) {
+        // Safely detach any SF2 voices referencing the retired bank before accessing zones
+        for (auto& v : voices_) {
+            if (v.useSf2) {
+                v.active = false;
+                v.zone = nullptr;
+            }
         }
+        lastRenderedBank_ = bank;
     }
-    const Sf2Bank* bank = bankGuard.get();
 
     processPendingCommands(bank);
 

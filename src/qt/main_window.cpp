@@ -3,10 +3,8 @@
 #include "practice_stats_dialog.h"
 #include "recordings_dialog.h"
 #include "score_import_dialog.h"
-
-#include "ElaMessageBar.h"
-#include "ElaTheme.h"
-#include "ElaToggleSwitch.h"
+#include "toast_banner.h"
+#include "toggle_switch.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -295,6 +293,7 @@ void PianoMainWindow::buildUi() {
         midi_.injectNote(static_cast<uint8_t>(note), 0, false);
     });
     vbox->addWidget(pianoWidget_);
+    toastBanner_ = new ToastBanner(this);
 }
 
 QWidget* PianoMainWindow::buildTopHeaderBar() {
@@ -543,16 +542,16 @@ QWidget* PianoMainWindow::buildFreePlayPage() {
     dynLay->addWidget(leftMeter_);
     dynLay->addWidget(rightMeter_);
 
-    // Sleek ElaToggleSwitch row: Note Labels | Solfege | Piano Animations
+    // Sleek ToggleSwitch row: Note Labels | Solfege | Piano Animations
     auto* swRow = new QHBoxLayout();
     swRow->setSpacing(10);
 
-    auto addSwitch = [&](const QString& text, bool initVal, ElaToggleSwitch*& outSw) {
+    auto addSwitch = [&](const QString& text, bool initVal, ToggleSwitch*& outSw) {
         auto* pair = new QHBoxLayout();
         pair->setSpacing(5);
         auto* lbl = new QLabel(text, dynCard);
         lbl->setProperty("muted", true);
-        outSw = new ElaToggleSwitch(dynCard);
+        outSw = new ToggleSwitch(dynCard);
         outSw->setIsToggled(initVal);
         pair->addWidget(lbl);
         pair->addWidget(outSw);
@@ -563,12 +562,12 @@ QWidget* PianoMainWindow::buildFreePlayPage() {
     addSwitch(QStringLiteral("唱名"), showSolfege_, solfegeSwitch_);
     addSwitch(QStringLiteral("动效"), animationsEnabled_, animSwitch_);
 
-    connect(labelsSwitch_, &ElaToggleSwitch::toggled, this, [this](bool on) {
+    connect(labelsSwitch_, &ToggleSwitch::toggled, this, [this](bool on) {
         showNoteLabels_ = on;
         staffWidget_->setShowNoteLabels(on);
         pianoWidget_->setShowNoteLabels(on);
     });
-    connect(solfegeSwitch_, &ElaToggleSwitch::toggled, this, [this](bool on) {
+    connect(solfegeSwitch_, &ToggleSwitch::toggled, this, [this](bool on) {
         showSolfege_ = on;
         if (on && !showNoteLabels_) {
             showNoteLabels_ = true;
@@ -580,7 +579,7 @@ QWidget* PianoMainWindow::buildFreePlayPage() {
         pianoWidget_->setShowSolfege(on);
         if (waterfallPage_) waterfallPage_->setShowSolfege(on);
     });
-    connect(animSwitch_, &ElaToggleSwitch::toggled, this, [this](bool on) {
+    connect(animSwitch_, &ToggleSwitch::toggled, this, [this](bool on) {
         animationsEnabled_ = on;
         staffWidget_->setAnimationsEnabled(on);
         pianoWidget_->setAnimationsEnabled(on);
@@ -622,23 +621,6 @@ QWidget* PianoMainWindow::buildPlaceholderPage(const QString& title, const QStri
     return page;
 }
 
-void PianoMainWindow::syncElaThemeColors(UiTheme theme) {
-    const auto pal = getPalette(theme);
-    auto mode = (theme == UiTheme::ObsidianDark) ? ElaThemeType::Dark : ElaThemeType::Light;
-
-    eTheme->setThemeColor(mode, ElaThemeType::WindowBase, pal.bgCanvas);
-    eTheme->setThemeColor(mode, ElaThemeType::PopupBase, pal.bgElevated);
-    eTheme->setThemeColor(mode, ElaThemeType::BasicBase, pal.bgControl);
-    eTheme->setThemeColor(mode, ElaThemeType::BasicHover, pal.bgControlHover);
-    eTheme->setThemeColor(mode, ElaThemeType::BasicText, pal.textPrimary);
-    eTheme->setThemeColor(mode, ElaThemeType::BasicTextNoFocus, pal.textSecondary);
-    eTheme->setThemeColor(mode, ElaThemeType::BasicBorder, pal.borderHairline);
-    eTheme->setThemeColor(mode, ElaThemeType::PrimaryNormal, pal.accentBrass);
-    eTheme->setThemeColor(mode, ElaThemeType::PrimaryHover, pal.accentBrass.lighter(110));
-    eTheme->setThemeColor(mode, ElaThemeType::PrimaryPress, pal.accentBrass.darker(110));
-    eTheme->setThemeMode(mode);
-}
-
 void PianoMainWindow::applyWindowsTitleBarTheme(UiTheme theme) {
     HWND hwnd = reinterpret_cast<HWND>(winId());
     if (!hwnd) return;
@@ -654,7 +636,6 @@ void PianoMainWindow::applyWindowsTitleBarTheme(UiTheme theme) {
 
 void PianoMainWindow::applyTheme(UiTheme theme) {
     theme_ = theme;
-    syncElaThemeColors(theme);
     setStyleSheet(buildGlobalStyleSheet(theme));
     applyWindowsTitleBarTheme(theme);
 
@@ -665,6 +646,9 @@ void PianoMainWindow::applyTheme(UiTheme theme) {
     if (pianoWidget_)      pianoWidget_->setTheme(theme);
     if (leftMeter_)        leftMeter_->setTheme(theme);
     if (rightMeter_)       rightMeter_->setTheme(theme);
+    if (labelsSwitch_)     labelsSwitch_->setTheme(theme);
+    if (solfegeSwitch_)    solfegeSwitch_->setTheme(theme);
+    if (animSwitch_)       animSwitch_->setTheme(theme);
     if (themeBtn_)         themeBtn_->setText(theme == UiTheme::ObsidianDark ? QStringLiteral("纸谱") : QStringLiteral("深色"));
 }
 
@@ -1256,10 +1240,8 @@ void PianoMainWindow::setPcKeyPlayEnabled(bool enabled, bool announce) {
 }
 
 void PianoMainWindow::showNotice(const QString& msg, bool isWarning) {
-    if (isWarning) {
-        ElaMessageBar::warning(ElaMessageBarType::TopRight, QStringLiteral("提示"), msg, 2800, this);
-    } else {
-        ElaMessageBar::success(ElaMessageBarType::TopRight, QStringLiteral("PianoStudio"), msg, 2200, this);
+    if (toastBanner_) {
+        toastBanner_->showMessage(msg, isWarning, theme_, isWarning ? 2800 : 2200);
     }
 }
 
@@ -1384,9 +1366,10 @@ void PianoMainWindow::onUiTick() {
         updateTopStatusButtons();
     }
 
-    // Lightweight USB-MIDI hot-plug polling (~every 1.8s, zero audio-thread overhead)
-    if (now - lastHotplugCheckSec_ >= 1.8) {
+    // Lightweight USB-MIDI hot-plug polling (~every 1.0s, <2s recovery SLA) + retired SF2 reclamation
+    if (now - lastHotplugCheckSec_ >= 1.0) {
         lastHotplugCheckSec_ = now;
+        synth_.reclaimRetiredBanks();
         MidiHotplugEvent hp = midi_.pollHotplug();
         if (hp == MidiHotplugEvent::Connected) {
             showNotice(QStringLiteral("已自动连接 MIDI 键盘: ") +
@@ -1412,6 +1395,13 @@ void PianoMainWindow::changeEvent(QEvent* event) {
         releaseAllPcKeys();
     }
     QMainWindow::changeEvent(event);
+}
+
+void PianoMainWindow::resizeEvent(QResizeEvent* event) {
+    QMainWindow::resizeEvent(event);
+    if (toastBanner_ && toastBanner_->isVisible()) {
+        toastBanner_->reposition();
+    }
 }
 
 void PianoMainWindow::keyPressEvent(QKeyEvent* event) {

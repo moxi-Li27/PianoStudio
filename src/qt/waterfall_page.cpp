@@ -3,8 +3,6 @@
 #include "piano_keyboard_widget.h"
 #include "score_import_dialog.h"
 
-#include "ElaToggleSwitch.h"
-
 #include <QDesktopServices>
 #include <QDialog>
 #include <QFileDialog>
