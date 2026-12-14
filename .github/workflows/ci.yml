@@ -35,7 +35,7 @@ jobs:
         run: |
           cmake -S . -B build_msvc -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_PREFIX_PATH="${{ env.Qt6_DIR }}" `
+            -DCMAKE_PREFIX_PATH="${{ env.QT_ROOT_DIR }}" `
             -DPIANOSTUDIO_BUILD_TESTS=ON
 
       - name: Build PianoStudio & Tests
@@ -49,7 +49,8 @@ jobs:
       - name: Deploy & Stage Windows Release Package
         shell: pwsh
         run: |
-          & "${{ env.Qt6_DIR }}\bin\windeployqt.exe" --release --no-translations --no-opengl-sw dist_qt\PianoStudio.exe
+          windeployqt --release --no-translations --no-opengl-sw dist_qt\PianoStudio.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $stage = "release_stage\PianoStudio-win64"
           New-Item -ItemType Directory -Path $stage, "$stage\songs", "$stage\recordings", "$stage\soundfonts" -Force | Out-Null
           Copy-Item -Path "dist_qt\*" -Destination $stage -Recurse -Force
