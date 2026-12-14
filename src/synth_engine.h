@@ -39,6 +39,7 @@ public:
     virtual void render(float* interleavedStereo, int numFrames) = 0;
 
     virtual void setMasterVolume(float volume) = 0;      // 0.0 .. 1.5
+    virtual float masterVolume() const { return 1.0f; }
     virtual void setReverbAmount(float amount) = 0;      // 0.0 .. 1.0
     virtual void setTranspose(int semitones) = 0;        // -12 .. +12
     virtual void setVelocityCurve(VelocityCurve curve) = 0;
@@ -107,7 +108,8 @@ public:
     void setVelocityCurveProfile(const VelocityCurveProfile& profile);
     VelocityCurveProfile velocityCurveProfile() const;
 
-    float masterVolume() const { return masterVolume_.load(std::memory_order_relaxed); }
+    float masterVolume() const override { return masterVolume_.load(std::memory_order_relaxed); }
+    uint8_t mapVelocityLockFree(uint8_t rawVelocity) const;
     float reverbAmount() const { return reverbAmount_.load(std::memory_order_relaxed); }
     int transpose() const { return transpose_.load(std::memory_order_relaxed); }
     VelocityCurve velocityCurve() const { return static_cast<VelocityCurve>(velocityCurve_.load(std::memory_order_relaxed)); }
@@ -206,7 +208,6 @@ private:
     void triggerSostenutoPedal(uint8_t ccVal);
     void triggerSoftPedal(uint8_t ccVal);
     int allocateVoice();
-    uint8_t mapVelocityLockFree(uint8_t rawVelocity) const;
     float applyVelocityCurve(uint8_t velocity) const;
     void swapActiveBank(std::unique_ptr<Sf2Bank> nextBank);
     void reclaimRetiredBanksLocked();

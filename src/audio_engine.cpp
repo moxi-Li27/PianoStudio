@@ -543,7 +543,7 @@ void AudioEngine::renderAudioBlock(float* interleavedStereo, int numFrames) {
             avail = targetFill;
         }
 
-        float gain = synth_ ? static_cast<PianoSynthEngine*>(synth_)->masterVolume() : 1.0f;
+        float gain = synth_ ? synth_->masterVolume() : 1.0f;
         uint32_t toRead = std::min<uint32_t>(avail, static_cast<uint32_t>(numFrames));
         for (uint32_t i = 0; i < toRead; ++i) {
             uint32_t slot = (rPos + i) & (kCapRingFrames - 1);

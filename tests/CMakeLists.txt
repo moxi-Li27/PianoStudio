@@ -11,6 +11,19 @@ if(NOT GTest_FOUND)
     FetchContent_MakeAvailable(googletest)
 endif()
 
+# Real standalone mock CLAP instrument DLL for dual-CI LoadLibraryW host testing
+add_library(mock_clap_plugin MODULE
+    mock_clap_plugin.cpp
+)
+target_link_libraries(mock_clap_plugin PRIVATE clap_headers)
+set_target_properties(mock_clap_plugin PROPERTIES
+    AUTOMOC OFF
+    PREFIX ""
+    SUFFIX ".clap"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+)
+
 add_executable(piano_core_tests
     test_hardware_expression.cpp
     test_music_theory.cpp
@@ -19,7 +32,10 @@ add_executable(piano_core_tests
     test_recorder.cpp
     test_practice_engine.cpp
     test_phase2b_core.cpp
+    test_clap_host.cpp
 )
+
+add_dependencies(piano_core_tests mock_clap_plugin)
 
 target_link_libraries(piano_core_tests PRIVATE
     piano_core

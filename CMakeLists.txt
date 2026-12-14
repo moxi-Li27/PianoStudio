@@ -24,6 +24,14 @@ else()
 endif()
 
 # ============================================================================
+# Third-Party: MIT-licensed CLAP v1.2.2 C Headers (Header-Only INTERFACE)
+# ============================================================================
+add_library(clap_headers INTERFACE)
+target_include_directories(clap_headers INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/clap/include
+)
+
+# ============================================================================
 # Pure C++20 Qt-Free Core Engine Library (shared by App and Unit Tests)
 # ============================================================================
 add_library(piano_core STATIC
@@ -37,6 +45,13 @@ add_library(piano_core STATIC
     src/sf2_loader.cpp
     src/synth_engine.h
     src/synth_engine.cpp
+    src/plugins/instrument_plugin.h
+    src/plugins/synth_router.h
+    src/plugins/synth_router.cpp
+    src/plugins/clap/clap_scanner.h
+    src/plugins/clap/clap_scanner.cpp
+    src/plugins/clap/clap_plugin_instance.h
+    src/plugins/clap/clap_plugin_instance.cpp
     src/audio_wasapi_utils.h
     src/audio_engine.h
     src/audio_engine.cpp
@@ -80,6 +95,7 @@ endif()
 
 target_link_libraries(piano_core PUBLIC
     miniz
+    clap_headers
     winmm
     ole32
     uuid
