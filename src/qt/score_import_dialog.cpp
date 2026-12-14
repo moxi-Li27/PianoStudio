@@ -1,4 +1,5 @@
 #include "score_import_dialog.h"
+#include "theme_manager.h"
 
 #include <QDesktopServices>
 #include <QDir>
@@ -44,6 +45,11 @@ public:
         setCursor(Qt::PointingHandCursor);
     }
 
+    void setTheme(UiTheme theme) {
+        theme_ = theme;
+        update();
+    }
+
 signals:
     void pathsDropped(const QStringList& localPaths);
     void clickedToBrowse();
@@ -85,27 +91,27 @@ protected:
         p.setRenderHint(QPainter::Antialiasing, true);
         p.setRenderHint(QPainter::TextAntialiasing, true);
 
-        const auto pal = getPalette(theme_);
+        const auto& pal = themeSpec(theme_);
         QRectF r = rect().adjusted(2, 2, -2, -2);
 
-        QColor bg = dragging_ ? pal.accentBrassSoft : pal.staffBg;
-        QColor border = dragging_ ? pal.accentBrass : pal.borderHairline;
+        QColor bg = dragging_ ? pal.accentSoft : pal.bgElevated;
+        QColor border = dragging_ ? pal.accentBg : pal.borderStrong;
         QPen dashPen(border, dragging_ ? 2.4 : 1.8, Qt::DashLine);
         p.setPen(dashPen);
         p.setBrush(bg);
-        p.drawRoundedRect(r, 14.0, 14.0);
+        p.drawRoundedRect(r, pal.radiusPanel, pal.radiusPanel);
 
         float cx = static_cast<float>(r.center().x());
         float cy = static_cast<float>(r.center().y());
 
         // Crisp music sheet icon
         p.setFont(QFont("Segoe UI Symbol", 32));
-        p.setPen(pal.accentBrass);
+        p.setPen(pal.accentBg);
         p.drawText(QRectF(cx - 40, cy - 66, 80, 48), Qt::AlignCenter, QStringLiteral("𝄞"));
 
         // Primary prompt
         p.setFont(QFont("Microsoft YaHei UI", 13, QFont::Bold));
-        p.setPen(dragging_ ? pal.accentBrass : pal.textPrimary);
+        p.setPen(dragging_ ? pal.accentBg : pal.textPrimary);
         p.drawText(QRectF(r.left() + 16, cy - 10, r.width() - 32, 28),
                    Qt::AlignCenter,
                    dragging_ ? QStringLiteral("松手即可自动导入书架并打开！")
@@ -137,7 +143,8 @@ ScoreImportDialog::ScoreImportDialog(SongLibrary& library, UiTheme theme, QWidge
     : QDialog(parent), library_(library), theme_(theme) {
     setWindowTitle(QStringLiteral("快捷导入钢琴曲谱"));
     resize(560, 390);
-    setStyleSheet(buildGlobalStyleSheet(theme));
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this,
+            [this](UiTheme t, bool) { setTheme(t); });
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(18, 16, 18, 16);
@@ -201,6 +208,12 @@ ScoreImportDialog::ScoreImportDialog(SongLibrary& library, UiTheme theme, QWidge
     btnRow->addStretch();
     btnRow->addWidget(closeBtn);
     root->addLayout(btnRow);
+    setTheme(theme_);
+}
+
+void ScoreImportDialog::setTheme(UiTheme theme) {
+    theme_ = theme;
+    if (dropZone_) dropZone_->setTheme(theme);
 }
 
 void ScoreImportDialog::browseFiles() {

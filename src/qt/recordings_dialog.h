@@ -21,6 +21,7 @@ public:
                      int currentBpm,
                      UiTheme theme,
                      QWidget* parent = nullptr);
+    void setTheme(UiTheme theme);
 
 signals:
     void playCurrentTakeRequested();

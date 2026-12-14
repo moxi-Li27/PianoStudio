@@ -45,7 +45,7 @@ private:
     float playheadX() const;
     float pxPerBeat() const;
 
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     float zoomScale_ = 1.0f;
     bool showLabels_ = true;
     SheetOverlayConfig overlayCfg_{};

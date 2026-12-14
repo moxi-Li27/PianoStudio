@@ -1,7 +1,9 @@
 #include "toast_banner.h"
+#include "theme_manager.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QStyle>
 #include <QTimer>
 #include <algorithm>
 
@@ -17,8 +19,10 @@ ToastBanner::ToastBanner(QWidget* parent) : QFrame(parent) {
     lay->setSpacing(8);
 
     dotLbl_ = new QLabel(QStringLiteral("●"), this);
+    dotLbl_->setObjectName(QStringLiteral("ToastDot"));
     dotLbl_->setFixedWidth(14);
     textLbl_ = new QLabel(this);
+    textLbl_->setObjectName(QStringLiteral("ToastText"));
     textLbl_->setWordWrap(true);
     textLbl_->setMaximumWidth(420);
 
@@ -28,17 +32,32 @@ ToastBanner::ToastBanner(QWidget* parent) : QFrame(parent) {
     hideTimer_ = new QTimer(this);
     hideTimer_->setSingleShot(true);
     connect(hideTimer_, &QTimer::timeout, this, &QWidget::hide);
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this,
+            [this](UiTheme theme, bool) { setTheme(theme); });
+}
+
+void ToastBanner::setTheme(UiTheme theme) {
+    theme_ = theme;
+    applyTone();
+}
+
+void ToastBanner::applyTone() {
+    const QString tone = warning_ ? QStringLiteral("danger") : QStringLiteral("ok");
+    auto apply = [&tone](QWidget* widget) {
+        if (widget->property("tone").toString() == tone) return;
+        widget->setProperty("tone", tone);
+        widget->style()->unpolish(widget);
+        widget->style()->polish(widget);
+    };
+    apply(this);
+    apply(dotLbl_);
+    update();
 }
 
 void ToastBanner::showMessage(const QString& text, bool isWarning, UiTheme theme, int durationMs) {
-    const auto pal = getPalette(theme);
-    QColor accent = isWarning ? pal.statusRecord : pal.statusOnline;
-
-    setStyleSheet(QString(
-        "QFrame#ToastBanner { background-color:%1; border:1px solid %2; border-radius:8px; }")
-        .arg(pal.bgElevated.name(), accent.name()));
-    dotLbl_->setStyleSheet(QString("color:%1; font-size:12px; font-weight:700;").arg(accent.name()));
-    textLbl_->setStyleSheet(QString("color:%1; font-size:12px; font-weight:500;").arg(pal.textPrimary.name()));
+    theme_ = theme;
+    warning_ = isWarning;
+    applyTone();
     textLbl_->setText(text);
 
     adjustSize();

@@ -1,4 +1,5 @@
 #include "overlay_drawer.h"
+#include "theme_chrome.h"
 
 #include <QFrame>
 #include <QHBoxLayout>
@@ -18,8 +19,8 @@ OverlayDrawer::OverlayDrawer(QWidget* parentWindow) : QWidget(parentWindow) {
     hide();
     setFocusPolicy(Qt::StrongFocus);
 
-    panel_ = new QFrame(this);
-    panel_->setObjectName("OverlayDrawerPanel");
+    panel_ = new ChromeFrame(ChromeRole::DrawerShell, this);
+    panel_->setChamferCorners(TopLeft | BottomLeft);
 
     auto* pLay = new QVBoxLayout(panel_);
     pLay->setContentsMargins(0, 0, 0, 0);
@@ -34,7 +35,7 @@ OverlayDrawer::OverlayDrawer(QWidget* parentWindow) : QWidget(parentWindow) {
     hLay->setSpacing(8);
 
     titleLbl_ = new QLabel(hdr);
-    titleLbl_->setStyleSheet("font-size: 14px; font-weight: 700;");
+    titleLbl_->setObjectName(QStringLiteral("OverlayDrawerTitle"));
     hLay->addWidget(titleLbl_, 1);
 
     closeBtn_ = new QPushButton(QStringLiteral("✕"), hdr);
@@ -68,12 +69,7 @@ OverlayDrawer::OverlayDrawer(QWidget* parentWindow) : QWidget(parentWindow) {
 
 void OverlayDrawer::setTheme(UiTheme theme) {
     theme_ = theme;
-    const auto pal = getPalette(theme);
-    const QString borderSide = (side_ == Side::Right) ? "border-left" : "border-right";
-    panel_->setStyleSheet(
-        QString("QFrame#OverlayDrawerPanel { background-color: %1; %2: 1px solid %3; }"
-                "QFrame#OverlayDrawerHeader { background-color: %4; border-bottom: 1px solid %3; }")
-            .arg(pal.bgCanvas.name(), borderSide, pal.borderHairline.name(), pal.bgSurface.name()));
+    if (panel_) panel_->setTheme(theme_);
     update();
 }
 
@@ -112,6 +108,7 @@ void OverlayDrawer::openWithContent(const QString& title,
 
     side_ = side;
     panelWidth_ = panelWidth;
+    panel_->setChamferCorners(side_ == Side::Left ? (TopRight | BottomRight) : (TopLeft | BottomLeft));
     titleLbl_->setText(title);
     setTheme(theme_);
 
@@ -158,14 +155,12 @@ void OverlayDrawer::syncToParent() {
 
 void OverlayDrawer::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    QColor dim = (theme_ == UiTheme::ObsidianDark)
-        ? QColor(6, 6, 10, 140)
-        : QColor(28, 24, 18, 95);
-    p.fillRect(rect(), dim);
+    p.fillRect(rect(), themeSpec(theme_).bgOverlayDim);
 }
 
 void OverlayDrawer::mousePressEvent(QMouseEvent* event) {
-    if (!panel_->geometry().contains(event->position().toPoint())) {
+    const QPoint pos = event->position().toPoint();
+    if (!panel_->geometry().contains(pos) || !panel_->hitTest(panel_->mapFrom(this, pos))) {
         closeDrawer();
         event->accept();
         return;

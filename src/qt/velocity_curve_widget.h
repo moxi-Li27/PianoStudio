@@ -3,6 +3,7 @@
 #include "hardware_expression.h"
 #include "theme_tokens.h"
 
+#include <QFont>
 #include <QWidget>
 
 namespace piano::qtui {
@@ -31,11 +32,14 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
 
 private:
+    void refreshFonts();
     QRectF plotRect() const;
     QPointF normToPixel(float nx, float ny) const;
     QPointF pixelToNorm(const QPointF& pt) const;
 
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
+    QFont tagFont_;
+    QFont axisFont_;
     VelocityCurveProfile profile_ = VelocityCurveProfile::fromPreset(VelocityPreset::Normal);
     int draggingHandle_ = 0; // 0=none, 1=P1, 2=P2
     int lastRawVel_ = 0;

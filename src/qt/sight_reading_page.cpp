@@ -45,9 +45,9 @@ void SightReadingPage::buildUi() {
     auto* modeRow = new QHBoxLayout();
     modeRow->setSpacing(6);
     static const QString kModes[3] = {
-        QStringLiteral("👁 看谱认音"),
-        QStringLiteral("👂 听音摸键（练耳）"),
-        QStringLiteral("🥁 节奏打拍")
+        QStringLiteral("看谱认音"),
+        QStringLiteral("听音摸键（练耳）"),
+        QStringLiteral("节奏打拍")
     };
     for (int i = 0; i < 3; ++i) {
         auto* mb = new QPushButton(kModes[i], levelCard);
@@ -62,12 +62,12 @@ void SightReadingPage::buildUi() {
     }
     modeRow->addStretch();
 
-    earRefBtn_ = new QPushButton(QStringLiteral("🔊 听标准 C4"), levelCard);
+    earRefBtn_ = new QPushButton(QStringLiteral("听标准 C4"), levelCard);
     earRefBtn_->setCursor(Qt::PointingHandCursor);
     connect(earRefBtn_, &QPushButton::clicked, this, [this]() {
         emit audioDemoRequested({ {60, 88, 0, 520} });
     });
-    earReplayBtn_ = new QPushButton(QStringLiteral("🔊 重听本题"), levelCard);
+    earReplayBtn_ = new QPushButton(QStringLiteral("重听本题"), levelCard);
     earReplayBtn_->setProperty("accent", true);
     earReplayBtn_->setCursor(Qt::PointingHandCursor);
     connect(earReplayBtn_, &QPushButton::clicked, this, [this]() {
@@ -105,7 +105,7 @@ void SightReadingPage::buildUi() {
     // Phase 2B: Progressive Circle-of-Fifths Mastery Bar
     auto* mastRow = new QHBoxLayout();
     mastRow->setSpacing(6);
-    masteryToggleBtn_ = new QPushButton(QStringLiteral("🏆 五度圈渐进闯关：开启"), levelCard);
+    masteryToggleBtn_ = new QPushButton(QStringLiteral("五度圈渐进闯关：开启"), levelCard);
     masteryToggleBtn_->setProperty("chip", true);
     masteryToggleBtn_->setProperty("active", true);
     masteryToggleBtn_->setCursor(Qt::PointingHandCursor);
@@ -190,6 +190,7 @@ void SightReadingPage::buildUi() {
         bl->setSpacing(2);
         valLbl = new QLabel(QStringLiteral("0"), box);
         valLbl->setStyleSheet("font-size: 20px; font-weight: 700;");
+        valLbl->setProperty("readout", true);
         valLbl->setAlignment(Qt::AlignCenter);
         auto* tl = new QLabel(title, box);
         tl->setProperty("muted", true);
@@ -283,8 +284,8 @@ void SightReadingPage::setMasteryFilePath(const QString& filePath) {
 void SightReadingPage::refreshMasteryUi() {
     if (!masteryToggleBtn_ || !masteryStatusLbl_) return;
     masteryToggleBtn_->setText(masteryModeEnabled_
-        ? QStringLiteral("🏆 五度圈渐进闯关：开启")
-        : QStringLiteral("🏆 五度圈渐进闯关：关闭"));
+        ? QStringLiteral("五度圈渐进闯关：开启")
+        : QStringLiteral("五度圈渐进闯关：关闭"));
     masteryToggleBtn_->setProperty("active", masteryModeEnabled_);
     masteryToggleBtn_->style()->unpolish(masteryToggleBtn_);
     masteryToggleBtn_->style()->polish(masteryToggleBtn_);
@@ -867,16 +868,19 @@ void SightReadingPage::resetStats() {
 }
 
 void SightReadingPage::refreshStatsUi() {
-    const auto pal = getPalette(theme_);
+    const ThemeSpec& pal = themeSpec(theme_);
+    auto applyMetricStyle = [](QLabel* lbl, const QString& qss) {
+        if (lbl->styleSheet() != qss) lbl->setStyleSheet(qss);
+    };
     comboValLbl_->setText(QString::number(currentCombo_));
-    comboValLbl_->setStyleSheet(QString("font-size: 20px; font-weight: 700; color: %1;").arg(pal.accentBrass.name()));
+    applyMetricStyle(comboValLbl_, QString("font-size: 20px; font-weight: 700; color: %1;").arg(pal.accentBg.name()));
 
     int acc = (totalCompleted_ > 0)
         ? static_cast<int>(std::round(100.0 * totalFirstTryCorrect_ / totalCompleted_))
         : 100;
     accuracyValLbl_->setText(totalCompleted_ > 0 ? QString("%1%").arg(acc) : QStringLiteral("—"));
-    accuracyValLbl_->setStyleSheet(QString("font-size: 20px; font-weight: 700; color: %1;")
-        .arg((acc >= 85 ? pal.statusOnline : pal.textPrimary).name()));
+    applyMetricStyle(accuracyValLbl_, QString("font-size: 20px; font-weight: 700; color: %1;")
+        .arg((acc >= 85 ? pal.accentBg : pal.textPrimary).name()));
 
     if (totalCompleted_ > 0) {
         double avgVal = totalSuccessReactionMs_ / totalCompleted_;
@@ -888,10 +892,10 @@ void SightReadingPage::refreshStatsUi() {
     } else {
         reactionValLbl_->setText(QStringLiteral("—"));
     }
-    reactionValLbl_->setStyleSheet(QString("font-size: 20px; font-weight: 700; color: %1;").arg(pal.textPrimary.name()));
+    applyMetricStyle(reactionValLbl_, QString("font-size: 20px; font-weight: 700; color: %1;").arg(pal.textPrimary.name()));
 
     countValLbl_->setText(QString::number(totalCompleted_));
-    countValLbl_->setStyleSheet(QString("font-size: 20px; font-weight: 700; color: %1;").arg(pal.handLeft.name()));
+    applyMetricStyle(countValLbl_, QString("font-size: 20px; font-weight: 700; color: %1;").arg(pal.handLeft.name()));
 
     struct WeakEntry { int midi; int misses; double score; };
     std::vector<WeakEntry> list;

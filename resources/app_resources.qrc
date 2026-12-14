@@ -2,6 +2,8 @@
     <qresource prefix="/icons">
         <file>pianostudio.png</file>
         <file>pianostudio.ico</file>
+        <file>chevron-down-light.svg</file>
+        <file>chevron-down-dark.svg</file>
     </qresource>
     <qresource prefix="/fonts">
         <file>Bravura.otf</file>

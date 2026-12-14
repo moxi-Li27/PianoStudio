@@ -27,6 +27,7 @@ public:
                                  QWidget* parent = nullptr);
 
     QStringList customSearchDirs() const { return customDirs_; }
+    void setTheme(UiTheme theme);
 
 signals:
     void customSearchDirsChanged(const QStringList& dirs);
@@ -44,7 +45,7 @@ private:
 
     SynthRouter& router_;
     QStringList customDirs_;
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     std::vector<PluginDescriptor> discovered_;
 
     QLabel* activeStatusLbl_ = nullptr;

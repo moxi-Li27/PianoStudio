@@ -1,10 +1,13 @@
 #include "main_window.h"
+#include "appearance_popover.h"
 #include "clips_notes_drawer.h"
 #include "hardware_settings_dialog.h"
 #include "overlay_drawer.h"
 #include "plugin_editor_window.h"
 #include "practice_settings_popover.h"
 #include "song_library_drawer.h"
+#include "theme_chrome.h"
+#include "theme_manager.h"
 #include "toast_banner.h"
 #include "toggle_switch.h"
 #include "velocity_meter_widget.h"
@@ -23,9 +26,6 @@
 #include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
-
-#include <windows.h>
-#include <dwmapi.h>
 
 #include <algorithm>
 #include <cmath>
@@ -51,8 +51,15 @@ PianoMainWindow::PianoMainWindow(QWidget* parent)
     setMinimumSize(1024, 600);
     setAcceptDrops(true);
 
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this,
+            [this](UiTheme theme, bool dangerAccent) {
+                theme_ = theme;
+                dangerAccent_ = dangerAccent;
+                applyThemeToWidgets();
+            });
+
     buildUi();
-    applyTheme(UiTheme::ObsidianDark);
+    loadAppearanceSettings();
     setupEngines();
     loadUserSettings();
     updateTopBarForMode();
@@ -142,7 +149,8 @@ void PianoMainWindow::setupEngines() {
 }
 
 void PianoMainWindow::buildUi() {
-    auto* root = new QWidget(this);
+    auto* root = new ChromeFrame(ChromeRole::Backdrop, this);
+    rootFrame_ = root;
     root->setObjectName("CentralRoot");
     setCentralWidget(root);
 
@@ -401,6 +409,17 @@ void PianoMainWindow::buildUi() {
     });
 
     toastBanner_ = new ToastBanner(this);
+
+    appearancePopover_ = new AppearancePopover(this);
+    connect(appearancePopover_, &AppearancePopover::styleChosen, this, [this](ThemeStyle style) {
+        applyAppearance(composeTheme(style, themeModeOf(theme_)), dangerAccent_, true);
+    });
+    connect(appearancePopover_, &AppearancePopover::modeChosen, this, [this](ThemeMode mode) {
+        applyAppearance(composeTheme(themeStyleOf(theme_), mode), dangerAccent_, true);
+    });
+    connect(appearancePopover_, &AppearancePopover::dangerToggled, this, [this](bool enabled) {
+        applyAppearance(theme_, enabled, true);
+    });
 }
 
 QWidget* PianoMainWindow::buildTopHeaderBar() {
@@ -455,6 +474,7 @@ QWidget* PianoMainWindow::buildTopHeaderBar() {
     hbox->addWidget(playPracticeBtn_);
 
     recBtn_ = new QPushButton(QStringLiteral("● 录音"), bar);
+    recBtn_->setProperty("readout", true);
     recBtn_->setFocusPolicy(Qt::NoFocus);
     recBtn_->setCursor(Qt::PointingHandCursor);
     recBtn_->setToolTip(QStringLiteral("开始 / 停止录音（录音库与复盘请在右上角设置菜单打开）"));
@@ -489,6 +509,7 @@ QWidget* PianoMainWindow::buildTopHeaderBar() {
 
     speedValueBtn_ = new QPushButton(QStringLiteral("100%"), speedCapsule_);
     speedValueBtn_->setProperty("seg", true);
+    speedValueBtn_->setProperty("readout", true);
     speedValueBtn_->setFixedWidth(52);
     speedValueBtn_->setFocusPolicy(Qt::NoFocus);
     speedValueBtn_->setCursor(Qt::PointingHandCursor);
@@ -531,6 +552,7 @@ QWidget* PianoMainWindow::buildTopHeaderBar() {
 
     metroMenuBtn_ = new QPushButton(QStringLiteral("90 ▾"), metroCapsule_);
     metroMenuBtn_->setProperty("seg", true);
+    metroMenuBtn_->setProperty("readout", true);
     metroMenuBtn_->setFocusPolicy(Qt::NoFocus);
     metroMenuBtn_->setCursor(Qt::PointingHandCursor);
     metroMenuBtn_->setToolTip(QStringLiteral("调节节拍器速度、拍号、音量与音色"));
@@ -603,15 +625,12 @@ QWidget* PianoMainWindow::buildTopHeaderBar() {
     });
     hbox->addWidget(connectPianoBtn_);
 
-    themeBtn_ = new QPushButton(QStringLiteral("☀"), bar);
-    themeBtn_->setProperty("iconBtn", true);
-    themeBtn_->setFocusPolicy(Qt::NoFocus);
-    themeBtn_->setToolTip(QStringLiteral("切换浅色纸谱 / 深色外观"));
-    themeBtn_->setCursor(Qt::PointingHandCursor);
-    connect(themeBtn_, &QPushButton::clicked, this, [this]() {
-        applyTheme(theme_ == UiTheme::ObsidianDark ? UiTheme::ArchivalLight : UiTheme::ObsidianDark);
-    });
-    hbox->addWidget(themeBtn_);
+    appearanceBtn_ = new QPushButton(QStringLiteral("外观 ▾"), bar);
+    appearanceBtn_->setFocusPolicy(Qt::NoFocus);
+    appearanceBtn_->setToolTip(QStringLiteral("外观：风格与明暗（Ctrl+T 切换明暗）"));
+    appearanceBtn_->setCursor(Qt::PointingHandCursor);
+    connect(appearanceBtn_, &QPushButton::clicked, this, &PianoMainWindow::showAppearancePopover);
+    hbox->addWidget(appearanceBtn_);
 
     fullscreenBtn_ = new QPushButton(QStringLiteral("⛶"), bar);
     fullscreenBtn_->setProperty("iconBtn", true);
@@ -653,6 +672,7 @@ QWidget* PianoMainWindow::buildKeyboardHandleBar() {
 
     kbRangeLbl_ = new QLabel(QStringLiteral("88键 (A0–C8)"), strip);
     kbRangeLbl_->setProperty("muted", true);
+    kbRangeLbl_->setProperty("readout", true);
     kbRangeLbl_->setStyleSheet("font-size:11px;");
 
     kbOctUpBtn_ = new QPushButton(QStringLiteral("+八度 ▶"), strip);
@@ -697,8 +717,8 @@ QWidget* PianoMainWindow::buildFreePlayPage() {
     lay->addWidget(staffWidget_, 1);
 
     // Lightweight floating chord badge anchored at top-right of the GrandStaff stage
-    chordFloatPill_ = new QFrame(page);
-    chordFloatPill_->setObjectName("ChordFloatPill");
+    chordFloatPill_ = new ChromeFrame(ChromeRole::Readout, page);
+    chordFloatPill_->setTheme(theme_);
     chordFloatPill_->setFixedWidth(210);
     auto* cl = new QVBoxLayout(chordFloatPill_);
     cl->setContentsMargins(12, 8, 12, 8);
@@ -715,11 +735,11 @@ QWidget* PianoMainWindow::buildFreePlayPage() {
     cl->addLayout(topRow);
 
     chordSymbolLbl_ = new QLabel(QStringLiteral("—"), chordFloatPill_);
-    chordSymbolLbl_->setStyleSheet("font-size: 24px; font-weight: 700; color: #C9A45C;");
+    chordSymbolLbl_->setObjectName(QStringLiteral("ChordSymbol"));
     chordSymbolLbl_->setAlignment(Qt::AlignCenter);
 
     chordChineseLbl_ = new QLabel(QStringLiteral("按下琴键自动识别"), chordFloatPill_);
-    chordChineseLbl_->setStyleSheet("font-size: 12px; font-weight: 600;");
+    chordChineseLbl_->setObjectName(QStringLiteral("ChordChinese"));
     chordChineseLbl_->setAlignment(Qt::AlignCenter);
 
     chordNotesLbl_ = new QLabel(QStringLiteral(" "), chordFloatPill_);
@@ -840,45 +860,50 @@ void PianoMainWindow::repositionFreePlayChordPill() {
     chordFloatPill_->raise();
 }
 
-void PianoMainWindow::applyWindowsTitleBarTheme(UiTheme theme) {
-    HWND hwnd = reinterpret_cast<HWND>(winId());
-    if (!hwnd) return;
-    BOOL useDark = (theme == UiTheme::ObsidianDark) ? TRUE : FALSE;
-    constexpr DWORD kDwmUseImmersiveDarkMode = 20;
-    DwmSetWindowAttribute(hwnd, kDwmUseImmersiveDarkMode, &useDark, sizeof(useDark));
-
-    const auto pal = getPalette(theme);
-    COLORREF captionCol = RGB(pal.bgSurface.red(), pal.bgSurface.green(), pal.bgSurface.blue());
-    constexpr DWORD kDwmCaptionColor = 35;
-    DwmSetWindowAttribute(hwnd, kDwmCaptionColor, &captionCol, sizeof(captionCol));
+void PianoMainWindow::applyAppearance(UiTheme theme, bool dangerAccent, bool persist) {
+    theme_ = theme;
+    dangerAccent_ = dangerAccent;
+    ThemeManager::instance().apply(theme, dangerAccent);
+    if (persist) saveAppearanceSettings();
 }
 
-void PianoMainWindow::applyTheme(UiTheme theme) {
-    theme_ = theme;
-    setStyleSheet(buildGlobalStyleSheet(theme));
-    applyWindowsTitleBarTheme(theme);
+void PianoMainWindow::applyThemeToWidgets() {
+    if (rootFrame_)        rootFrame_->setTheme(theme_);
+    if (staffWidget_)      staffWidget_->setTheme(theme_);
+    if (sightReadingPage_) sightReadingPage_->setTheme(theme_);
+    if (waterfallPage_)    waterfallPage_->setTheme(theme_);
+    if (theoryGuidePage_)  theoryGuidePage_->setTheme(theme_);
+    if (pianoWidget_)      pianoWidget_->setTheme(theme_);
+    if (overlayDrawer_)    overlayDrawer_->setTheme(theme_);
+    if (clipsNotesDrawer_) clipsNotesDrawer_->setTheme(theme_);
+    if (practicePopover_)  practicePopover_->setTheme(theme_);
+    if (chordFloatPill_)   chordFloatPill_->setTheme(theme_);
+    if (leftMeter_)        leftMeter_->setTheme(theme_);
+    if (rightMeter_)       rightMeter_->setTheme(theme_);
+    if (labelsSwitch_)     labelsSwitch_->setTheme(theme_);
+    if (solfegeSwitch_)    solfegeSwitch_->setTheme(theme_);
+    if (animSwitch_)       animSwitch_->setTheme(theme_);
+    if (toastBanner_)      toastBanner_->setTheme(theme_);
+    if (pluginEditorWin_)  pluginEditorWin_->setTheme(theme_);
+    if (activeHardwareDlg_) activeHardwareDlg_->setTheme(theme_);
+    syncAppearanceUi();
+    updateTopStatusButtons();
+}
 
-    if (staffWidget_)      staffWidget_->setTheme(theme);
-    if (sightReadingPage_) sightReadingPage_->setTheme(theme);
-    if (waterfallPage_)    waterfallPage_->setTheme(theme);
-    if (theoryGuidePage_)  theoryGuidePage_->setTheme(theme);
-    if (pianoWidget_)      pianoWidget_->setTheme(theme);
-    if (overlayDrawer_)    overlayDrawer_->setTheme(theme);
-    if (clipsNotesDrawer_) clipsNotesDrawer_->setTheme(theme);
-    if (practicePopover_)  practicePopover_->setTheme(theme);
-    if (freeAssistPopover_) {
-        const auto pal = getPalette(theme);
-        freeAssistPopover_->setStyleSheet(
-            buildGlobalStyleSheet(theme) +
-            QString("QFrame#FreeAssistPopover { background-color: %1; border: 1px solid %2; border-radius: 10px; }")
-                .arg(pal.bgElevated.name(), pal.borderHairline.name()));
+void PianoMainWindow::syncAppearanceUi() {
+    const QString styleName = themeStyleOf(theme_) == ThemeStyle::Industrial
+        ? QStringLiteral("工业科幻")
+        : QStringLiteral("高雅黑白");
+    const QString modeName = themeModeOf(theme_) == ThemeMode::Light
+        ? QStringLiteral("浅色")
+        : QStringLiteral("深色");
+    if (appearanceBtn_) {
+        appearanceBtn_->setToolTip(QStringLiteral("外观：%1 · %2（Ctrl+T 切换明暗）").arg(styleName, modeName));
     }
-    if (leftMeter_)        leftMeter_->setTheme(theme);
-    if (rightMeter_)       rightMeter_->setTheme(theme);
-    if (labelsSwitch_)     labelsSwitch_->setTheme(theme);
-    if (solfegeSwitch_)    solfegeSwitch_->setTheme(theme);
-    if (animSwitch_)       animSwitch_->setTheme(theme);
-    if (themeBtn_)         themeBtn_->setText(theme == UiTheme::ObsidianDark ? QStringLiteral("☀") : QStringLiteral("☾"));
+    if (appearancePopover_) {
+        appearancePopover_->setTheme(theme_);
+        appearancePopover_->syncState(theme_, dangerAccent_);
+    }
 }
 
 void PianoMainWindow::switchTab(int index) {
@@ -1076,9 +1101,11 @@ void PianoMainWindow::showNotice(const QString& msg, bool isWarning) {
 void PianoMainWindow::updateTopStatusButtons() {
     auto metro = audio_.getMetronomeState();
     if (metroToggleBtn_) {
-        metroToggleBtn_->setProperty("active", metro.enabled);
-        metroToggleBtn_->style()->unpolish(metroToggleBtn_);
-        metroToggleBtn_->style()->polish(metroToggleBtn_);
+        if (metroToggleBtn_->property("active").toBool() != metro.enabled) {
+            metroToggleBtn_->setProperty("active", metro.enabled);
+            metroToggleBtn_->style()->unpolish(metroToggleBtn_);
+            metroToggleBtn_->style()->polish(metroToggleBtn_);
+        }
     }
     if (metroMenuBtn_) {
         metroMenuBtn_->setText(QString("%1 ▾").arg(metro.bpm));
@@ -1088,22 +1115,27 @@ void PianoMainWindow::updateTopStatusButtons() {
         bool isRec = recorder_.isRecording();
         recBtn_->setText(isRec ? (QStringLiteral("■ ") + formatMMSS(recorder_.recordingElapsedSec()))
                                : QStringLiteral("● 录音"));
-        recBtn_->setProperty("danger", isRec);
-        recBtn_->style()->unpolish(recBtn_);
-        recBtn_->style()->polish(recBtn_);
+        if (recBtn_->property("danger").toBool() != isRec) {
+            recBtn_->setProperty("danger", isRec);
+            recBtn_->style()->unpolish(recBtn_);
+            recBtn_->style()->polish(recBtn_);
+        }
     }
 
     if (connectPianoBtn_) {
-        const auto pal = getPalette(theme_);
         if (midi_.isConnected()) {
             connectPianoBtn_->setText(QStringLiteral("● 已连接钢琴 ▾"));
-            connectPianoBtn_->setStyleSheet(QString("color: %1; font-weight: 600;").arg(pal.statusOnline.name()));
             connectPianoBtn_->setToolTip(QStringLiteral("已连接：%1\n点击切换耳机接法或排查声音问题")
                                              .arg(QString::fromStdWString(midi_.currentDeviceName())));
         } else {
             connectPianoBtn_->setText(QStringLiteral("连接钢琴 ▾"));
-            connectPianoBtn_->setStyleSheet(QString());
             connectPianoBtn_->setToolTip(QStringLiteral("点击打开 3 步连接向导、切换听声方式或一键排查"));
+        }
+        const bool connected = midi_.isConnected();
+        if (connectPianoBtn_->property("connected").toBool() != connected) {
+            connectPianoBtn_->setProperty("connected", connected);
+            connectPianoBtn_->style()->unpolish(connectPianoBtn_);
+            connectPianoBtn_->style()->polish(connectPianoBtn_);
         }
     }
 }
@@ -1172,10 +1204,13 @@ void PianoMainWindow::onUiTick() {
     if (leftMeter_)  leftMeter_->updateLevel(maxL, dt);
     if (rightMeter_) rightMeter_->updateLevel(maxR, dt);
 
-    const auto pal = getPalette(theme_);
     if (pedalLampLbl_) {
         pedalLampLbl_->setText(sustain ? QStringLiteral("● 踏板") : QStringLiteral("踏板"));
-        pedalLampLbl_->setStyleSheet(sustain ? QString("color:%1; font-weight:700;").arg(pal.accentBrass.name()) : "");
+        if (pedalLampLbl_->property("pedalActive").toBool() != sustain) {
+            pedalLampLbl_->setProperty("pedalActive", sustain);
+            pedalLampLbl_->style()->unpolish(pedalLampLbl_);
+            pedalLampLbl_->style()->polish(pedalLampLbl_);
+        }
     }
 
     const auto& scalePresets = MusicTheory::getScalePresets();

@@ -18,7 +18,7 @@ WaterfallCpuCanvas::WaterfallCpuCanvas(QWidget* parent) : QWidget(parent) {
 }
 
 void WaterfallCpuCanvas::addHitBurst(int midiNote, bool isLeft) {
-    if (!animationsEnabled_) return;
+    if (!animationsEnabled_ || !themeSpec(theme_).showWaterfallBursts) return;
     bursts_.push_back({ midiNote, isLeft, 0.0f });
 }
 
@@ -88,7 +88,7 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::TextAntialiasing, true);
 
-    const auto pal = getPalette(theme_);
+    const ThemeSpec& pal = themeSpec(theme_);
     const float W = static_cast<float>(width());
     const float H = static_cast<float>(height());
 
@@ -109,30 +109,37 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
     const double visibleBeats = 6.2;
     const double pxPerBeat = stageH / visibleBeats;
 
-    p.fillRect(QRectF(bedLeft, stageTop, bedW, stageH), pal.staffBg);
+    p.fillRect(QRectF(bedLeft, stageTop, bedW, stageH), pal.waterfallBg);
     if (bedLeft > 10.0f) {
         p.setPen(QPen(pal.borderHairline, 1.0));
         p.drawLine(QPointF(bedLeft - 1.0f, stageTop), QPointF(bedLeft - 1.0f, hitY));
         p.drawLine(QPointF(bedRight + 1.0f, stageTop), QPointF(bedRight + 1.0f, hitY));
     }
 
-    // 1. Subtle key-lane background guides
-    QColor blackLaneCol = (theme_ == UiTheme::ObsidianDark)
-        ? QColor(255, 255, 255, 7)
-        : QColor(0, 0, 0, 10);
+    // 1. Key-lane guides: decorative black-key lanes / octave lines follow the
+    //    theme switch.  The middle-C anchor is a functional reference and is
+    //    kept for every theme (accentBg).
     QColor octaveLineCol = pal.borderHairline;
     octaveLineCol.setAlphaF(0.42);
-    QColor midCCol = pal.middleC;
+    QColor midCCol = pal.accentBg;
     midCCol.setAlphaF(0.32);
+    const bool showLaneGuides = pal.showWaterfallLaneGuides;
 
     for (int m = minM; m <= maxM; ++m) {
         const auto& c = cols[m];
         if (c.width <= 0.0f) continue;
         if (c.isBlack) {
-            p.fillRect(QRectF(c.x, stageTop, c.width, stageH), blackLaneCol);
+            if (showLaneGuides) {
+                p.fillRect(QRectF(c.x, stageTop, c.width, stageH), pal.waterfallLane);
+            }
         } else if ((m % 12) == 0) {
-            p.setPen(QPen(m == 60 ? midCCol : octaveLineCol, m == 60 ? 1.4 : 0.9));
-            p.drawLine(QPointF(c.x, stageTop), QPointF(c.x, hitY));
+            if (m == 60) {
+                p.setPen(QPen(midCCol, 1.4));
+                p.drawLine(QPointF(c.x, stageTop), QPointF(c.x, hitY));
+            } else if (showLaneGuides) {
+                p.setPen(QPen(octaveLineCol, 0.9));
+                p.drawLine(QPointF(c.x, stageTop), QPointF(c.x, hitY));
+            }
         }
     }
 
@@ -150,16 +157,16 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
         float cy0 = std::clamp(yTop, stageTop, hitY);
         float cy1 = std::clamp(yBot, stageTop, hitY);
         if (cy1 > cy0) {
-            QColor lc = pal.accentBrass;
+            QColor lc = pal.accentBg;
             lc.setAlphaF(0.08);
             p.fillRect(QRectF(bedLeft, cy0, bedW, cy1 - cy0), lc);
         }
-        p.setPen(QPen(pal.accentBrass, 1.4, Qt::DashLine));
+        p.setPen(QPen(pal.accentBg, 1.4, Qt::DashLine));
         if (yBot >= stageTop && yBot <= hitY) p.drawLine(QPointF(bedLeft, yBot), QPointF(bedRight, yBot));
         if (yTop >= stageTop && yTop <= hitY) p.drawLine(QPointF(bedLeft, yTop), QPointF(bedRight, yTop));
     }
 
-    QColor barLineCol = pal.borderHairline; barLineCol.setAlphaF(0.75);
+    QColor barLineCol = pal.borderStrong; barLineCol.setAlphaF(0.75);
     QColor beatLineCol = pal.borderHairline; beatLineCol.setAlphaF(0.22);
     QFont barFont("Microsoft YaHei UI", 8, QFont::DemiBold);
 
@@ -215,29 +222,42 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
 
             QColor baseCol;
             if (isAutoHand)      baseCol = pal.notePlayback;
-            else if (isHit)      baseCol = pal.statusOnline;
+            else if (isHit)      baseCol = pal.accentBg;
             else                 baseCol = (n.hand == 1) ? pal.handLeft : pal.handRight;
             if (c.isBlack) baseCol = baseCol.darker(118);
 
+            // Auto-played notes are opaque; no ghosted alpha layer is allowed.
             QColor topCol = baseCol.lighter(115);
             QColor botCol = baseCol;
-            if (isAutoHand) { topCol.setAlphaF(0.68); botCol.setAlphaF(0.58); }
+            if (isHit && !isAutoHand) {
+                topCol = pal.accentBg;
+                botCol = pal.accentBg;
+            }
 
             QLinearGradient grad(barRect.left(), barRect.top(), barRect.right(), barRect.top());
             grad.setColorAt(0.0, topCol);
             grad.setColorAt(1.0, botCol);
 
+            const float noteRadius = pal.sharpWaterfallNotes ? 0.0f : 4.5f;
             if (isWaitingNote) {
-                QColor glow = pal.accentBrass;
-                glow.setAlphaF(0.45f + 0.45f * waitPulse);
-                p.setPen(QPen(glow, 2.2));
+                // Border-only pulse toward accentFg, mirroring shader aPulse < 0.
+                QColor edge = baseCol.darker(135);
+                edge.setAlphaF(0.85f);
+                edge = QColor::fromRgbF(
+                    edge.redF() + (pal.accentFg.redF() - edge.redF()) * waitPulse,
+                    edge.greenF() + (pal.accentFg.greenF() - edge.greenF()) * waitPulse,
+                    edge.blueF() + (pal.accentFg.blueF() - edge.blueF()) * waitPulse,
+                    edge.alphaF() + (1.0f - edge.alphaF()) * waitPulse);
+                p.setPen(QPen(edge, 2.2));
+            } else if (isHit && !isAutoHand) {
+                p.setPen(QPen(pal.accentFg, 1.0));
             } else {
                 QColor edge = baseCol.darker(135);
-                edge.setAlphaF(isAutoHand ? 0.55 : 0.85);
+                edge.setAlphaF(0.85);
                 p.setPen(QPen(edge, 1.0));
             }
             p.setBrush(grad);
-            p.drawRoundedRect(barRect, 4.5, 4.5);
+            p.drawRoundedRect(barRect, noteRadius, noteRadius);
 
             if (showLabels_ && barH >= 15.0f && barRect.width() >= 11.0f) {
                 const QString& baseLbl = cachedWaterfallNoteLabel(displayMidi, showSolfege_, preferFlats);
@@ -248,7 +268,7 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
                     lbl = baseLbl + waterfallFingerCircled(n.finger);
                 }
                 p.setFont(noteFont);
-                p.setPen(QColor("#11100E"));
+                p.setPen(pal.waterfallNoteText);
                 QRectF textRect(barRect.left(), std::max(barRect.top(), barRect.bottom() - 32.0f),
                                 barRect.width(), std::min<double>(barH, 30.0));
                 p.drawText(textRect, Qt::AlignCenter, lbl);
@@ -256,42 +276,44 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
         }
     }
 
-    // 4. Hit Sparkle Bursts
-    for (const auto& b : bursts_) {
-        if (b.midi < 21 || b.midi > 108) continue;
-        float t = std::clamp(b.age / 0.45f, 0.0f, 1.0f);
-        float inv = 1.0f - t;
-        QColor bc = b.isLeft ? pal.handLeft : pal.accentBrass;
-        bc.setAlphaF(inv * inv * 0.75f);
-        p.setPen(QPen(bc, 1.8));
-        p.setBrush(Qt::NoBrush);
-        float rx = cols[b.midi].width * (0.45f + t * 0.85f);
-        p.drawEllipse(QPointF(cols[b.midi].centerX, hitY - 4.0f), rx, 5.0f + t * 10.0f);
+    // 4. Hit Sparkle Bursts (disabled for Industrial themes)
+    if (pal.showWaterfallBursts) {
+        for (const auto& b : bursts_) {
+            if (b.midi < 21 || b.midi > 108) continue;
+            float t = std::clamp(b.age / 0.45f, 0.0f, 1.0f);
+            float inv = 1.0f - t;
+            QColor bc = b.isLeft ? pal.handLeft : pal.accentBg;
+            bc.setAlphaF(inv * inv * 0.75f);
+            p.setPen(QPen(bc, 1.8));
+            p.setBrush(Qt::NoBrush);
+            float rx = cols[b.midi].width * (0.45f + t * 0.85f);
+            p.drawEllipse(QPointF(cols[b.midi].centerX, hitY - 4.0f), rx, 5.0f + t * 10.0f);
+        }
     }
 
     // 5. Hit-Line, Waiting Banner, Timing Pill & Count-in Badge
-    QColor hitCol = scene_.isWaiting ? pal.accentBrass : pal.borderHairline;
+    QColor hitCol = scene_.isWaiting ? pal.accentBg : pal.borderHairline;
     p.setPen(QPen(hitCol, scene_.isWaiting ? 2.2 : 1.4));
     p.drawLine(QPointF(bedLeft, hitY), QPointF(bedRight, hitY));
 
     if (scene_.isWaiting && !scene_.finished) {
         QRectF pill(W * 0.5f - 115.0f, stageTop + 8.0f, 230.0f, 26.0f);
         QColor bg = pal.bgElevated; bg.setAlphaF(0.92);
-        p.setPen(QPen(pal.accentBrass, 1.2));
+        p.setPen(QPen(pal.accentBg, 1.2));
         p.setBrush(bg);
-        p.drawRoundedRect(pill, 13.0, 13.0);
+        p.drawRoundedRect(pill, pal.radiusControl, pal.radiusControl);
         p.setFont(QFont("Microsoft YaHei UI", 9, QFont::DemiBold));
-        p.setPen(pal.accentBrass);
+        p.setPen(pal.accentBg);
         p.drawText(pill, Qt::AlignCenter, QStringLiteral("等待按键… 请弹下下方高亮琴键"));
     }
 
     if (!scene_.timingText.isEmpty()) {
         QRectF pill(W - 156.0f, stageTop + 8.0f, 138.0f, 24.0f);
-        QColor tc = (scene_.timingState == 0) ? pal.statusOnline : ((scene_.timingState < 0) ? pal.handLeft : pal.accentBrass);
+        QColor tc = (scene_.timingState == 0) ? pal.accentBg : ((scene_.timingState < 0) ? pal.handLeft : pal.accentBg);
         QColor bg = pal.bgElevated; bg.setAlphaF(0.92);
         p.setPen(QPen(tc, 1.1));
         p.setBrush(bg);
-        p.drawRoundedRect(pill, 12.0, 12.0);
+        p.drawRoundedRect(pill, pal.radiusControl, pal.radiusControl);
         p.setFont(QFont("Microsoft YaHei UI", 8, QFont::DemiBold));
         p.setPen(tc);
         p.drawText(pill, Qt::AlignCenter, scene_.timingText);
@@ -300,27 +322,28 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
     if (scene_.countInBeatLeft > 0) {
         QRectF badge(W * 0.5f - 64.0f, H * 0.5f - 44.0f, 128.0f, 88.0f);
         QColor bg = pal.bgElevated; bg.setAlphaF(0.94);
-        p.setPen(QPen(pal.accentBrass, 2.0));
+        p.setPen(QPen(pal.accentBg, 2.0));
         p.setBrush(bg);
-        p.drawRoundedRect(badge, 14.0, 14.0);
+        p.drawRoundedRect(badge, pal.radiusControl, pal.radiusControl);
         p.setFont(QFont("Microsoft YaHei UI", 9, QFont::DemiBold));
         p.setPen(pal.textSecondary);
         p.drawText(QRectF(badge.left(), badge.top() + 8, badge.width(), 18), Qt::AlignCenter, QStringLiteral("预备拍"));
         p.setFont(QFont("Georgia", 30, QFont::Bold));
-        p.setPen(pal.accentBrass);
+        p.setPen(pal.accentBg);
         p.drawText(QRectF(badge.left(), badge.top() + 24, badge.width(), 54), Qt::AlignCenter, QString::number(scene_.countInBeatLeft));
     }
 
     // 6. Top Scrubber Bar
     QRectF scrubTrack(bedLeft, 3.0f, bedW, 6.0f);
+    const float scrubRadius = pal.sharpWaterfallNotes ? 0.0f : 3.0f;
     p.setPen(Qt::NoPen);
     p.setBrush(pal.bgControl);
-    p.drawRoundedRect(scrubTrack, 3.0, 3.0);
+    p.drawRoundedRect(scrubTrack, scrubRadius, scrubRadius);
 
     if (song->totalBeats > 0.0) {
         double frac = std::clamp(scene_.currentBeat / song->totalBeats, 0.0, 1.0);
-        p.setBrush(pal.accentBrass);
-        p.drawRoundedRect(QRectF(scrubTrack.left(), scrubTrack.top(), scrubTrack.width() * frac, scrubTrack.height()), 3.0, 3.0);
+        p.setBrush(pal.accentBg);
+        p.drawRoundedRect(QRectF(scrubTrack.left(), scrubTrack.top(), scrubTrack.width() * frac, scrubTrack.height()), scrubRadius, scrubRadius);
 
         if (scene_.loopA >= 0.0 && scene_.loopB > scene_.loopA) {
             double fa = std::clamp(scene_.loopA / song->totalBeats, 0.0, 1.0);
@@ -339,9 +362,9 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
         float boxH = hasWorst ? 196.0f : 164.0f;
         QRectF box(W * 0.5f - 205.0f, H * 0.5f - boxH * 0.5f, 410.0f, boxH);
         QColor ov = pal.bgElevated; ov.setAlphaF(0.96);
-        p.setPen(QPen(pal.accentBrass, 1.6));
+        p.setPen(QPen(pal.accentBg, 1.6));
         p.setBrush(ov);
-        p.drawRoundedRect(box, 14.0, 14.0);
+        p.drawRoundedRect(box, pal.radiusControl, pal.radiusControl);
 
         QString headline, subline, leftBtnText, rightBtnText;
         if (isDemo) {
@@ -362,7 +385,7 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
         }
 
         p.setFont(QFont("Microsoft YaHei UI", 13, QFont::Bold));
-        p.setPen(isDemo ? pal.notePlayback : (scene_.starsEarned > 0 ? pal.accentBrass : pal.textPrimary));
+        p.setPen(isDemo ? pal.notePlayback : (scene_.starsEarned > 0 ? pal.accentBg : pal.textPrimary));
         p.drawText(QRectF(box.left() + 12, box.top() + 16, box.width() - 24, 28), Qt::AlignCenter, headline);
 
         p.setFont(QFont("Microsoft YaHei UI", 10));
@@ -371,14 +394,14 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
 
         if (hasWorst) {
             worstBtnRect_ = QRectF(box.left() + 48, box.top() + 84, box.width() - 96, 32);
-            QColor wb = pal.statusRecord; wb.setAlphaF(0.18);
-            p.setPen(QPen(pal.statusRecord, 1.2));
+            QColor wb = pal.danger; wb.setAlphaF(0.18);
+            p.setPen(QPen(pal.danger, 1.2));
             p.setBrush(wb);
-            p.drawRoundedRect(worstBtnRect_, 7.0, 7.0);
+            p.drawRoundedRect(worstBtnRect_, pal.radiusControl, pal.radiusControl);
             p.setFont(QFont("Microsoft YaHei UI", 9, QFont::DemiBold));
-            p.setPen(pal.statusRecord);
+            p.setPen(pal.danger);
             p.drawText(worstBtnRect_, Qt::AlignCenter,
-                       QStringLiteral("🎯 死磕难点：第 %1 小节（错 %2 次）→ 一键设 A-B 循环")
+                       QStringLiteral("死磕难点：第 %1 小节（错 %2 次）→ 一键设 A-B 循环")
                            .arg(scene_.worstMeasureIdx + 1).arg(scene_.worstMeasureMistakes));
         } else {
             worstBtnRect_ = QRectF();
@@ -389,15 +412,15 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
 
         p.setPen(QPen(pal.borderHairline, 1.0));
         p.setBrush(pal.bgControl);
-        p.drawRoundedRect(replayBtnRect_, 7.0, 7.0);
+        p.drawRoundedRect(replayBtnRect_, pal.radiusControl, pal.radiusControl);
         p.setFont(QFont("Microsoft YaHei UI", 9, QFont::DemiBold));
         p.setPen(pal.textPrimary);
         p.drawText(replayBtnRect_, Qt::AlignCenter, leftBtnText);
 
         p.setPen(Qt::NoPen);
-        p.setBrush(pal.accentBrass);
-        p.drawRoundedRect(nextBtnRect_, 7.0, 7.0);
-        p.setPen(theme_ == UiTheme::ObsidianDark ? QColor("#11100E") : QColor("#FFFDFA"));
+        p.setBrush(pal.accentBg);
+        p.drawRoundedRect(nextBtnRect_, pal.radiusControl, pal.radiusControl);
+        p.setPen(pal.accentFg);
         p.drawText(nextBtnRect_, Qt::AlignCenter, rightBtnText);
     }
 }

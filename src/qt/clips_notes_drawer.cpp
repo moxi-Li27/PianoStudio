@@ -51,13 +51,13 @@ ClipsNotesDrawer::ClipsNotesDrawer(QWidget* parent) : QWidget(parent) {
     wl->setContentsMargins(12, 10, 12, 10);
     wl->setSpacing(8);
 
-    auto* wh = new QLabel(QStringLiteral("🎯 薄弱小节热力图与自动提速攻克"), weakCard);
+    auto* wh = new QLabel(QStringLiteral("薄弱小节热力图与自动提速攻克"), weakCard);
     wh->setStyleSheet("font-weight:700;");
     weakSummaryLbl_ = new QLabel(QStringLiteral("练完一遍或复盘录音后，系统会自动标出易错与抢/拖拍小节。"), weakCard);
     weakSummaryLbl_->setWordWrap(true);
     weakSummaryLbl_->setProperty("muted", true);
 
-    applyWeakLoopBtn_ = new QPushButton(QStringLiteral("🎯 一键生成薄弱小节 A–B 渐进提速循环"), weakCard);
+    applyWeakLoopBtn_ = new QPushButton(QStringLiteral("一键生成薄弱小节 A–B 渐进提速循环"), weakCard);
     applyWeakLoopBtn_->setProperty("accent", true);
     applyWeakLoopBtn_->setCursor(Qt::PointingHandCursor);
     connect(applyWeakLoopBtn_, &QPushButton::clicked, this, [this]() {
@@ -66,7 +66,7 @@ ClipsNotesDrawer::ClipsNotesDrawer(QWidget* parent) : QWidget(parent) {
         }
     });
 
-    auto* recAnalyzeBtn = new QPushButton(QStringLiteral("📊 用刚才的录音分析当前曲目热力图"), weakCard);
+    auto* recAnalyzeBtn = new QPushButton(QStringLiteral("用刚才的录音分析当前曲目热力图"), weakCard);
     recAnalyzeBtn->setCursor(Qt::PointingHandCursor);
     connect(recAnalyzeBtn, &QPushButton::clicked, this, &ClipsNotesDrawer::analyzeRecordingHeatmapRequested);
 
@@ -83,7 +83,7 @@ ClipsNotesDrawer::ClipsNotesDrawer(QWidget* parent) : QWidget(parent) {
     cl->setContentsMargins(12, 10, 12, 10);
     cl->setSpacing(8);
 
-    auto* ch = new QLabel(QStringLiteral("🔖 片段书签（Clips）"), clipCard);
+    auto* ch = new QLabel(QStringLiteral("片段书签（Clips）"), clipCard);
     ch->setStyleSheet("font-weight:700;");
     cl->addWidget(ch);
 
@@ -134,7 +134,7 @@ ClipsNotesDrawer::ClipsNotesDrawer(QWidget* parent) : QWidget(parent) {
     nl->setContentsMargins(12, 10, 12, 10);
     nl->setSpacing(8);
 
-    auto* nh = new QLabel(QStringLiteral("📝 小节练琴笔记"), noteCard);
+    auto* nh = new QLabel(QStringLiteral("小节练琴笔记"), noteCard);
     nh->setStyleSheet("font-weight:700;");
     nl->addWidget(nh);
 
@@ -168,7 +168,7 @@ ClipsNotesDrawer::ClipsNotesDrawer(QWidget* parent) : QWidget(parent) {
     al->setContentsMargins(12, 10, 12, 10);
     al->setSpacing(8);
 
-    auto* ah = new QLabel(QStringLiteral("🎵 原曲伴奏轨（WAV / FLAC / MP3 / Ogg）"), accCard);
+    auto* ah = new QLabel(QStringLiteral("原曲伴奏轨（WAV / FLAC / MP3 / Ogg）"), accCard);
     ah->setStyleSheet("font-weight:700;");
     accInfoLbl_ = new QLabel(QStringLiteral("未绑定原曲伴奏。导入后自动跟随变速与 A–B 循环，变速不变调。"), accCard);
     accInfoLbl_->setWordWrap(true);
@@ -195,7 +195,7 @@ ClipsNotesDrawer::ClipsNotesDrawer(QWidget* parent) : QWidget(parent) {
 
 void ClipsNotesDrawer::setTheme(UiTheme theme) {
     theme_ = theme;
-    setStyleSheet(buildGlobalStyleSheet(theme_));
+    update();
 }
 
 void ClipsNotesDrawer::refreshData(const std::string& songId,

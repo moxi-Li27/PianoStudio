@@ -81,7 +81,7 @@ private:
     void refreshMasteryUi();
     void clearHintIfNeeded();
 
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     bool isActivePage_ = false;
     DrillMode drillMode_ = DrillMode::SightReading;
     int levelIndex_ = 0;

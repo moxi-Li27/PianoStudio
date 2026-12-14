@@ -29,7 +29,7 @@ public:
     static void paintMeasureBackdrop(QPainter& p,
                                      const SongData& song,
                                      const SheetOverlayConfig& cfg,
-                                     const DesignPalette& pal,
+                                     const ThemeSpec& pal,
                                      int measureIdx,
                                      float bx0,
                                      float bx1,
@@ -40,7 +40,7 @@ public:
     static void paintMeasureForeground(QPainter& p,
                                        const SongData& song,
                                        const SheetOverlayConfig& cfg,
-                                       const DesignPalette& pal,
+                                       const ThemeSpec& pal,
                                        int measureIdx,
                                        double mStart,
                                        double mEnd,
@@ -58,13 +58,13 @@ public:
     // Paint a single beat-count ruler across [bx0 + notePadL, bx0 + notePadL + usableW]
     static void paintBeatCountRuler(QPainter& p,
                                     const SongData& song,
-                                    const DesignPalette& pal,
+                                    const ThemeSpec& pal,
                                     float xStart,
                                     float usableW,
                                     float yTop);
 
     // Convert heat01 [0..1] into subtle high-contrast score-friendly wash color
-    static QColor heatColorForSeverity(float heat01, const DesignPalette& pal);
+    static QColor heatColorForSeverity(float heat01, const ThemeSpec& pal);
 };
 
 } // namespace piano::qtui

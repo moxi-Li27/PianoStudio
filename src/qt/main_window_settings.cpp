@@ -11,6 +11,8 @@
 #include <QStyle>
 
 #include <algorithm>
+#include <optional>
+#include <string>
 
 namespace piano::qtui {
 
@@ -35,11 +37,56 @@ void PianoMainWindow::updatePracticeSummary() {
     }
 }
 
+void PianoMainWindow::loadAppearanceSettings() {
+    const QString path = settingsIniPath();
+    std::optional<std::string> style;
+    std::optional<std::string> mode;
+    std::optional<int> legacy;
+    bool dangerAccent = true;
+
+    if (QFileInfo::exists(path)) {
+        QSettings s(path, QSettings::IniFormat);
+        s.beginGroup("UI");
+        if (s.contains("themeStyle")) {
+            style = s.value("themeStyle").toString().toStdString();
+        }
+        if (s.contains("themeMode")) {
+            mode = s.value("themeMode").toString().toStdString();
+        }
+        if (s.contains("theme")) {
+            bool ok = false;
+            const int value = s.value("theme").toInt(&ok);
+            if (ok) legacy = value;
+        }
+        dangerAccent = s.value("dangerAccent", true).toBool();
+        s.endGroup();
+    }
+
+    const UiTheme resolved = resolveStoredTheme(style, mode, legacy);
+    applyAppearance(resolved, dangerAccent, false);
+}
+
+void PianoMainWindow::saveAppearanceSettings() {
+    QSettings s(settingsIniPath(), QSettings::IniFormat);
+    s.beginGroup("UI");
+    s.setValue("themeStyle", QString::fromLatin1(themeStyleKey(themeStyleOf(theme_))));
+    s.setValue("themeMode", QString::fromLatin1(themeModeKey(themeModeOf(theme_))));
+    s.setValue("theme", legacyThemeMirror(theme_));
+    s.setValue("themeSchema", 2);
+    s.setValue("dangerAccent", dangerAccent_);
+    s.endGroup();
+    s.sync();
+}
+
 void PianoMainWindow::saveUserSettings() {
     QSettings s(settingsIniPath(), QSettings::IniFormat);
 
     s.beginGroup("UI");
-    s.setValue("theme", static_cast<int>(theme_));
+    s.setValue("themeStyle", QString::fromLatin1(themeStyleKey(themeStyleOf(theme_))));
+    s.setValue("themeMode", QString::fromLatin1(themeModeKey(themeModeOf(theme_))));
+    s.setValue("theme", legacyThemeMirror(theme_));
+    s.setValue("themeSchema", 2);
+    s.setValue("dangerAccent", dangerAccent_);
     s.setValue("geometry", saveGeometry());
     s.setValue("keyboardVisible", keyboardVisible_);
     s.setValue("showNoteLabels", showNoteLabels_);
@@ -140,9 +187,6 @@ void PianoMainWindow::loadUserSettings() {
     QSettings s(path, QSettings::IniFormat);
 
     s.beginGroup("UI");
-    int t = s.value("theme", 0).toInt();
-    applyTheme(t == 1 ? UiTheme::ArchivalLight : UiTheme::ObsidianDark);
-
     QByteArray geom = s.value("geometry").toByteArray();
     if (!geom.isEmpty()) restoreGeometry(geom);
 

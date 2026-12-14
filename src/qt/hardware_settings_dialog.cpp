@@ -1,4 +1,6 @@
 #include "hardware_settings_dialog.h"
+#include "theme_chrome.h"
+#include "theme_manager.h"
 #include "velocity_curve_widget.h"
 
 #include <QFrame>
@@ -25,7 +27,8 @@ HardwareSettingsDialog::HardwareSettingsDialog(UiTheme theme,
     setWindowTitle(QStringLiteral("硬件与手感设置 — 力度曲线 · 三踏板 · 琴键规格"));
     setMinimumSize(560, 560);
     resize(600, 600);
-    setStyleSheet(buildGlobalStyleSheet(theme_));
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this,
+            [this](UiTheme t, bool) { setTheme(t); });
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(18, 16, 18, 16);
@@ -43,6 +46,7 @@ HardwareSettingsDialog::HardwareSettingsDialog(UiTheme theme,
     velTitle->setStyleSheet("font-weight:700; font-size:13px;");
     liveVelLbl_ = new QLabel(QStringLiteral("请按任意琴键测试力度…"), velCard);
     liveVelLbl_->setProperty("muted", true);
+    liveVelLbl_->setProperty("readout", true);
     velHead->addWidget(velTitle);
     velHead->addStretch(1);
     velHead->addWidget(liveVelLbl_);
@@ -101,6 +105,7 @@ HardwareSettingsDialog::HardwareSettingsDialog(UiTheme theme,
     pedTitle->setStyleSheet("font-weight:700; font-size:13px;");
     damperStateLbl_ = new QLabel(QStringLiteral("右踏板：未踩下（干音）"), pedCard);
     damperStateLbl_->setProperty("muted", true);
+    damperStateLbl_->setProperty("readout", true);
     pedHead->addWidget(pedTitle);
     pedHead->addStretch(1);
     pedHead->addWidget(damperStateLbl_);
@@ -170,6 +175,19 @@ HardwareSettingsDialog::HardwareSettingsDialog(UiTheme theme,
         presetBtns_[i]->setProperty("active", i == static_cast<int>(profile_.preset));
     }
     selectKeyCount(keyCount_, false);
+    setTheme(theme_);
+}
+
+void HardwareSettingsDialog::setTheme(UiTheme theme) {
+    theme_ = theme;
+    if (curveWidget_) curveWidget_->setTheme(theme);
+    const QFont barFont = chrome::readoutFont(themeSpec(theme), 11, QFont::Normal);
+    auto applyBarFont = [&barFont](QProgressBar* bar) {
+        if (bar) bar->setFont(barFont);
+    };
+    applyBarFont(softBar_);
+    applyBarFont(sostBar_);
+    applyBarFont(damperBar_);
 }
 
 void HardwareSettingsDialog::selectPreset(VelocityPreset preset, bool emitSignal) {

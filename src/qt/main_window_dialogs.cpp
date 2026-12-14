@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "appearance_popover.h"
 #include "audio_settings_dialog.h"
 #include "clips_notes_drawer.h"
 #include "hardware_settings_dialog.h"
@@ -412,6 +413,17 @@ void PianoMainWindow::showFreePlayAssistPopover() {
     freeAssistPopover_->raise();
 }
 
+void PianoMainWindow::showAppearancePopover() {
+    if (!appearancePopover_ || !appearanceBtn_) return;
+    if (appearancePopover_->isVisible()) {
+        appearancePopover_->hide();
+        return;
+    }
+    appearancePopover_->setTheme(theme_);
+    appearancePopover_->syncState(theme_, dangerAccent_);
+    appearancePopover_->showBelow(appearanceBtn_);
+}
+
 void PianoMainWindow::showConnectPianoMenu(const QPoint& globalPos) {
     QMenu menu(this);
 
@@ -424,7 +436,7 @@ void PianoMainWindow::showConnectPianoMenu(const QPoint& globalPos) {
 
     const SoundSourceMode srcMode = audio_.soundSourceMode();
 
-    QAction* pcHeadphone = menu.addAction(QStringLiteral("🎧 耳机插在电脑上（电脑低延迟发声）"));
+    QAction* pcHeadphone = menu.addAction(QStringLiteral("耳机插在电脑上（电脑低延迟发声）"));
     pcHeadphone->setCheckable(true);
     pcHeadphone->setChecked(srcMode == SoundSourceMode::PcSynth && !pcKeyPlayEnabled_);
     connect(pcHeadphone, &QAction::triggered, this, [this]() {
@@ -436,7 +448,7 @@ void PianoMainWindow::showConnectPianoMenu(const QPoint& globalPos) {
         showNotice(QStringLiteral("已切至「耳机插在电脑上」：电脑本地低延迟发声"));
     });
 
-    QAction* pianoHeadphone = menu.addAction(QStringLiteral("🎹 耳机插在电钢上（静默伴学，防回声）"));
+    QAction* pianoHeadphone = menu.addAction(QStringLiteral("耳机插在电钢上（静默伴学，防回声）"));
     pianoHeadphone->setCheckable(true);
     pianoHeadphone->setChecked(srcMode == SoundSourceMode::PianoDirectMonitor);
     connect(pianoHeadphone, &QAction::triggered, this, [this]() {
@@ -448,7 +460,7 @@ void PianoMainWindow::showConnectPianoMenu(const QPoint& globalPos) {
         showNotice(QStringLiteral("已切至「耳机插在电钢上」：电脑静默伴学，防重音回声"));
     });
 
-    QAction* pcKeyTry = menu.addAction(QStringLiteral("⌨️ 先用电脑键盘试玩"));
+    QAction* pcKeyTry = menu.addAction(QStringLiteral("先用电脑键盘试玩"));
     pcKeyTry->setCheckable(true);
     pcKeyTry->setChecked(pcKeyPlayEnabled_);
     connect(pcKeyTry, &QAction::triggered, this, [this]() {
@@ -461,10 +473,10 @@ void PianoMainWindow::showConnectPianoMenu(const QPoint& globalPos) {
 
     menu.addSeparator();
 
-    QAction* wizardAct = menu.addAction(QStringLiteral("✨ 打开 3 步连接钢琴向导…"));
+    QAction* wizardAct = menu.addAction(QStringLiteral("打开 3 步连接钢琴向导…"));
     connect(wizardAct, &QAction::triggered, this, [this]() { openConnectPianoWizard(false); });
 
-    QAction* fixAct = menu.addAction(QStringLiteral("🔧 没声音？一键排查…"));
+    QAction* fixAct = menu.addAction(QStringLiteral("没声音？一键排查…"));
     connect(fixAct, &QAction::triggered, this, &PianoMainWindow::openAudioTroubleshooter);
 
     menu.exec(globalPos);
@@ -473,7 +485,7 @@ void PianoMainWindow::showConnectPianoMenu(const QPoint& globalPos) {
 void PianoMainWindow::showSettingsGearMenu(const QPoint& globalPos) {
     QMenu menu(this);
 
-    QAction* recLibAct = menu.addAction(QStringLiteral("🎼 录音库与看谱复盘…"));
+    QAction* recLibAct = menu.addAction(QStringLiteral("录音库与看谱复盘…"));
     connect(recLibAct, &QAction::triggered, this, &PianoMainWindow::openRecordingsLibrary);
 
     if (recorder_.hasRecording()) {
@@ -485,22 +497,22 @@ void PianoMainWindow::showSettingsGearMenu(const QPoint& globalPos) {
             else recorder_.startPlayback();
             updateTopStatusButtons();
         });
-        QAction* saveRecAct = menu.addAction(QStringLiteral("💾 导出刚才录音为 .mid…"));
+        QAction* saveRecAct = menu.addAction(QStringLiteral("导出刚才录音为 .mid…"));
         connect(saveRecAct, &QAction::triggered, this, &PianoMainWindow::saveRecordingDialog);
     }
 
-    QAction* statsAct = menu.addAction(QStringLiteral("📊 练习统计与错音报告…"));
+    QAction* statsAct = menu.addAction(QStringLiteral("练习统计与错音报告…"));
     connect(statsAct, &QAction::triggered, this, &PianoMainWindow::openPracticeStats);
 
-    QAction* theoryAct = menu.addAction(QStringLiteral("📖 乐理速查（滑出抽屉）"));
+    QAction* theoryAct = menu.addAction(QStringLiteral("乐理速查（滑出抽屉）"));
     connect(theoryAct, &QAction::triggered, this, &PianoMainWindow::openTheoryGuideDrawer);
 
-    QAction* clipsAct = menu.addAction(QStringLiteral("🔖 片段书签、小节笔记与弱点分析…"));
+    QAction* clipsAct = menu.addAction(QStringLiteral("片段书签、小节笔记与弱点分析…"));
     connect(clipsAct, &QAction::triggered, this, &PianoMainWindow::openClipsNotesDrawer);
 
     menu.addSeparator();
 
-    QMenu* pcSub = menu.addMenu(QStringLiteral("⌨️ 电脑键盘试弹"));
+    QMenu* pcSub = menu.addMenu(QStringLiteral("电脑键盘试弹"));
     QAction* pcToggle = pcSub->addAction(pcKeyPlayEnabled_ ? QStringLiteral("关闭电脑键盘弹琴") : QStringLiteral("开启电脑键盘弹琴"));
     connect(pcToggle, &QAction::triggered, this, [this]() { setPcKeyPlayEnabled(!pcKeyPlayEnabled_, true); });
     pcSub->addSeparator();
@@ -518,13 +530,13 @@ void PianoMainWindow::showSettingsGearMenu(const QPoint& globalPos) {
 
     menu.addSeparator();
 
-    QAction* hwAct = menu.addAction(QStringLiteral("🎹 硬件与手感（力度曲线 / 三踏板 / 琴键数）…"));
+    QAction* hwAct = menu.addAction(QStringLiteral("硬件与手感（力度曲线 / 三踏板 / 琴键数）…"));
     connect(hwAct, &QAction::triggered, this, &PianoMainWindow::openHardwareSettings);
 
-    QAction* pluginAct = menu.addAction(QStringLiteral("🔌 专业音源插件（CLAP 外接钢琴音源）…"));
+    QAction* pluginAct = menu.addAction(QStringLiteral("专业音源插件（CLAP 外接钢琴音源）…"));
     connect(pluginAct, &QAction::triggered, this, &PianoMainWindow::openPluginManager);
 
-    QAction* advAudioAct = menu.addAction(QStringLiteral("⚙️ 高级音频设置…"));
+    QAction* advAudioAct = menu.addAction(QStringLiteral("高级音频设置…"));
     connect(advAudioAct, &QAction::triggered, this, &PianoMainWindow::openAudioSettings);
 
     menu.exec(globalPos);

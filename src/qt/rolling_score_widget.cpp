@@ -73,7 +73,7 @@ void RollingScoreWidget::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::TextAntialiasing, true);
 
-    const DesignPalette pal = getPalette(theme_);
+    const ThemeSpec& pal = themeSpec(theme_);
     const float W = static_cast<float>(width());
     const float H = static_cast<float>(height());
 
@@ -82,7 +82,7 @@ void RollingScoreWidget::paintEvent(QPaintEvent*) {
     QRectF paper(12.0f, 8.0f, std::max(80.0f, W - 24.0f), std::max(120.0f, H - 16.0f));
     p.setPen(QPen(pal.borderHairline, 1.0));
     p.setBrush(pal.staffBg);
-    p.drawRoundedRect(paper, 10.0, 10.0);
+    p.drawRoundedRect(paper, pal.radiusPanel, pal.radiusPanel);
 
     if (!song_) return;
 
@@ -139,7 +139,7 @@ void RollingScoreWidget::paintEvent(QPaintEvent*) {
 
         // A-B Loop highlight band
         if (loopA_ >= 0.0 && loopB_ > loopA_ && mStart >= loopA_ - 0.01 && mEnd <= loopB_ + 0.01) {
-            QColor lc = pal.accentBrass;
+            QColor lc = pal.accentBg;
             lc.setAlphaF(0.11f);
             p.fillRect(QRectF(bx0, topLineY - 8.0f, bx1 - bx0, (botLineY - topLineY) + 16.0f), lc);
         }
@@ -153,16 +153,6 @@ void RollingScoreWidget::paintEvent(QPaintEvent*) {
         // Beat count ruler (1 & 2 &) cleanly above top heat strip
         if (overlayCfg_.showBeatCounts) {
             SheetOverlayLayer::paintBeatCountRuler(p, *song_, pal, bx0 + 6.0f, std::max(24.0f, (bx1 - bx0) - 12.0f), topLineY - 22.0f);
-        }
-
-        // Subtle beat ticks inside measure
-        QColor subCol = pal.borderHairline;
-        subCol.setAlphaF(0.26f);
-        p.setPen(QPen(subCol, 0.7, Qt::DotLine));
-        double beatStep = 4.0 / std::max(1, song_->beatUnit);
-        for (double b = mStart + beatStep; b < mEnd - 0.05; b += beatStep) {
-            float sx = beatToX(b);
-            p.drawLine(QPointF(sx, topLineY), QPointF(sx, botLineY));
         }
 
         // Barline (final double bar on last measure)
@@ -218,8 +208,9 @@ void RollingScoreWidget::paintEvent(QPaintEvent*) {
 
         SheetNoteRenderState st = (i < states_.size()) ? states_[i] : SheetNoteRenderState{};
         QColor col;
-        if (st.hit) col = pal.statusOnline;
-        else if (st.isAuto) { col = pal.notePlayback; col.setAlphaF(0.68f); }
+        if (st.hit) col = pal.accentBg;
+        else if (st.isWaiting) col = pal.handRight;
+        else if (st.isAuto) col = pal.notePlayback;
         else col = isBass ? pal.handLeft : pal.handRight;
 
         // Subtle duration tail bar so beginners immediately feel note length in rolling mode
@@ -262,7 +253,7 @@ void RollingScoreWidget::paintEvent(QPaintEvent*) {
 
         // Waiting pulse ring
         if (st.isWaiting) {
-            QColor rc = pal.accentBrass;
+            QColor rc = pal.accentBg;
             rc.setAlphaF(0.55f);
             p.setPen(QPen(rc, 2.1));
             p.setBrush(Qt::NoBrush);
@@ -328,7 +319,7 @@ void RollingScoreWidget::paintEvent(QPaintEvent*) {
             p.drawText(QRectF(nx - 14.0f, ly, 28.0f, 12.0f), Qt::AlignCenter, txt);
         } else if (showLabels_ && n.finger >= 1 && n.finger <= 5) {
             p.setFont(QFont("Microsoft YaHei UI", 7, QFont::Bold));
-            p.setPen(pal.accentBrass);
+            p.setPen(pal.accentBg);
             float fy = isBass ? (ny + stepH * 1.9f) : (ny - stepH * 3.0f);
             p.drawText(QRectF(nx - 8.0f, fy, 16.0f, 12.0f), Qt::AlignCenter, QString::number(n.finger));
         }
@@ -342,12 +333,12 @@ void RollingScoreWidget::paintEvent(QPaintEvent*) {
             ? ((wStep == 28) ? midY : (bassA3Y + (26 - wStep) * stepH))
             : ((wStep == 28) ? midY : (trebleE4Y - (wStep - 30) * stepH));
         p.setPen(Qt::NoPen);
-        p.setBrush(pal.statusRecord);
+        p.setBrush(pal.danger);
         p.drawEllipse(QPointF(phX + 8.0f, wy), rx, ry);
     }
 
     // Playhead cursor line (fixed X, exact beat alignment!)
-    QColor pc = isWaiting_ ? pal.accentBrass : pal.statusOnline;
+    QColor pc = pal.accentBg;
     pc.setAlphaF(0.85f);
     p.setPen(QPen(pc, 2.2));
     p.drawLine(QPointF(phX, topLineY - 14.0f), QPointF(phX, botLineY + 14.0f));
@@ -426,14 +417,14 @@ void RollingScoreWidget::paintEvent(QPaintEvent*) {
     // Count-in or Timing feedback badge
     if (countInBeatLeft_ > 0) {
         QRectF pill(W * 0.5f - 66.0f, paper.top() + 10.0f, 132.0f, 30.0f);
-        p.setPen(QPen(pal.accentBrass, 1.4));
+        p.setPen(QPen(pal.accentBg, 1.4));
         p.setBrush(pal.bgElevated);
-        p.drawRoundedRect(pill, 15.0, 15.0);
+        p.drawRoundedRect(pill, pal.radiusControl, pal.radiusControl);
         p.setFont(QFont("Microsoft YaHei UI", 12, QFont::Bold));
-        p.setPen(pal.accentBrass);
+        p.setPen(pal.accentBg);
         p.drawText(pill, Qt::AlignCenter, QStringLiteral("预备拍  %1").arg(countInBeatLeft_));
     } else if (!timingText_.isEmpty()) {
-        QColor tc = (timingState_ == 0) ? pal.statusOnline : pal.accentBrass;
+        QColor tc = pal.accentBg;
         p.setFont(QFont("Microsoft YaHei UI", 9, QFont::DemiBold));
         p.setPen(tc);
         p.drawText(QRectF(paper.right() - 160.0f, paper.top() + 6.0f, 146.0f, 20.0f),

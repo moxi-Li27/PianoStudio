@@ -159,7 +159,7 @@ void SheetMusicWidget::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::TextAntialiasing, true);
 
-    const auto pal = getPalette(theme_);
+    const ThemeSpec& pal = themeSpec(theme_);
     p.fillRect(rect(), pal.staffBg);
 
     if (!song_) return;
@@ -172,7 +172,7 @@ void SheetMusicWidget::paintEvent(QPaintEvent*) {
     paintStatusOverlays(p, pal);
 }
 
-void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
+void SheetMusicWidget::paintFullScore(QPainter& p, const ThemeSpec& pal) {
     measureBoxes_.clear();
 
     const float W = static_cast<float>(width());
@@ -232,7 +232,7 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
             // Subtle book spine edge shadow + crisp archival/obsidian page card
             p.setPen(QPen(pal.borderHairline, 1.0));
             p.setBrush(pal.staffBg);
-            p.drawRoundedRect(pr, 9.0, 9.0);
+            p.drawRoundedRect(pr, pal.radiusPanel, pal.radiusPanel);
 
             // Page footer number (- 1 -, - 2 -)
             p.setFont(QFont("Georgia", 9));
@@ -245,7 +245,7 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
         QRectF pageRect(orig.x(), orig.y(), pageW, std::max(pageH, totalContentH - outerPadY * 2.0f));
         p.setPen(QPen(pal.borderHairline, 1.0));
         p.setBrush(pal.staffBg);
-        p.drawRoundedRect(pageRect, 10.0, 10.0);
+        p.drawRoundedRect(pageRect, pal.radiusPanel, pal.radiusPanel);
     }
 
     // Engraved Sheet Title & Tempo at top of Page 1
@@ -365,14 +365,14 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
 
             // Hover Highlight (click any measure to jump!)
             if (hoveredMeasureIdx_ == mIdx && !finished_) {
-                QColor hc = pal.accentBrass;
+                QColor hc = pal.accentBg;
                 hc.setAlphaF(0.06);
                 p.fillRect(QRectF(bx0, topLineY - 8.0f, barW, (botLineY - topLineY) + 16.0f), hc);
             }
 
             // A-B Loop Highlight Tint
             if (loopA_ >= 0.0 && loopB_ > loopA_ && mStart >= loopA_ - 0.01 && mEnd <= loopB_ + 0.01) {
-                QColor lc = pal.accentBrass;
+                QColor lc = pal.accentBg;
                 lc.setAlphaF(0.11);
                 p.fillRect(QRectF(bx0, topLineY - 8.0f, barW, (botLineY - topLineY) + 16.0f), lc);
             }
@@ -386,12 +386,12 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
             if (mIdx < static_cast<int>(measureMistakes_.size()) && measureMistakes_[mIdx] > 0) {
                 int mc = measureMistakes_[mIdx];
                 QRectF pill(bx1 - 40.0f, topLineY - 20.0f, 34.0f, 16.0f);
-                QColor bg = pal.statusRecord;
+                QColor bg = pal.danger;
                 bg.setAlphaF(0.20);
                 p.setPen(Qt::NoPen);
                 p.setBrush(bg);
                 p.drawRoundedRect(pill, 4.0, 4.0);
-                p.setPen(pal.statusRecord);
+                p.setPen(pal.danger);
                 p.drawText(pill, Qt::AlignCenter, QString("×%1").arg(mc));
             }
 
@@ -414,7 +414,7 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
 
             auto drawRepeatDots = [&](float dotX) {
                 p.setPen(Qt::NoPen);
-                p.setBrush(pal.accentBrass);
+                p.setBrush(pal.accentBg);
                 float r = std::max(2.0f, stepH * 0.34f);
                 // Spaces 2 & 3 of Treble & Bass staves
                 p.drawEllipse(QPointF(dotX, trebleE4Y - lineGap * 1.5f), r, r);
@@ -424,9 +424,9 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
             };
 
             if (hasForwardRepeat) {
-                p.setPen(QPen(pal.accentBrass, 3.2));
+                p.setPen(QPen(pal.accentBg, 3.2));
                 p.drawLine(QPointF(bx0 + 1.5f, topLineY), QPointF(bx0 + 1.5f, botLineY));
-                p.setPen(QPen(pal.accentBrass, 1.3));
+                p.setPen(QPen(pal.accentBg, 1.3));
                 p.drawLine(QPointF(bx0 + 6.5f, topLineY), QPointF(bx0 + 6.5f, botLineY));
                 drawRepeatDots(bx0 + 12.0f);
             }
@@ -435,9 +435,9 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
             bool isLastBar = (mIdx == totalBars - 1);
             if (hasBackwardRepeat) {
                 drawRepeatDots(bx1 - 12.5f);
-                p.setPen(QPen(pal.accentBrass, 1.3));
+                p.setPen(QPen(pal.accentBg, 1.3));
                 p.drawLine(QPointF(bx1 - 6.5f, topLineY), QPointF(bx1 - 6.5f, botLineY));
-                p.setPen(QPen(pal.accentBrass, 3.4));
+                p.setPen(QPen(pal.accentBg, 3.4));
                 p.drawLine(QPointF(bx1 - 1.5f, topLineY), QPointF(bx1 - 1.5f, botLineY));
             } else if (isLastBar) {
                 p.setPen(QPen(pal.staffLine, 1.3));
@@ -452,14 +452,14 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
             // Volta 1. / 2. Bracket above measure
             if (voltaTag > 0) {
                 float vy = topLineY - 26.0f;
-                p.setPen(QPen(pal.accentBrass, 1.6));
+                p.setPen(QPen(pal.accentBg, 1.6));
                 p.drawLine(QPointF(bx0 + 2.0f, vy + 12.0f), QPointF(bx0 + 2.0f, vy));
                 p.drawLine(QPointF(bx0 + 2.0f, vy), QPointF(bx1 - 2.0f, vy));
                 if (voltaClosedRight) {
                     p.drawLine(QPointF(bx1 - 2.0f, vy), QPointF(bx1 - 2.0f, vy + 12.0f));
                 }
                 p.setFont(QFont("Georgia", 9, QFont::Bold));
-                p.setPen(pal.accentBrass);
+                p.setPen(pal.accentBg);
                 p.drawText(QRectF(bx0 + 7.0f, vy + 1.0f, 36.0f, 15.0f),
                            Qt::AlignLeft | Qt::AlignVCenter,
                            voltaTag == 1 ? QStringLiteral("1.") : QStringLiteral("2."));
@@ -540,15 +540,15 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
                     const auto& st = (i < states_.size()) ? states_[i] : SheetNoteRenderState{};
                     QColor col;
                     if (st.isAuto)         col = pal.notePlayback;
-                    else if (st.hit)       col = pal.statusOnline;
-                    else if (st.isWaiting) col = pal.accentBrass;
+                    else if (st.hit)       col = pal.accentBg;
+                    else if (st.isWaiting) col = pal.handRight;
                     else                   col = isBass ? pal.handLeft : pal.handRight;
 
                     HeadItem hi{ n.midiNote, step, acc, tieIn ? 0 : n.finger, ny, 0.0f, col, st.isWaiting && !tieIn, tieIn, tieOut };
                     if (!events.empty() && std::fabs(events.back().beat - segStart) < 0.03) {
                         events.back().heads.push_back(hi);
                         events.back().dur = std::min(events.back().dur, segDur);
-                        if (st.isWaiting && !tieIn) events.back().stemCol = pal.accentBrass;
+                        if (st.isWaiting && !tieIn) events.back().stemCol = pal.handRight;
                     } else {
                         ChordEvent ev{};
                         ev.beat = segStart;
@@ -750,7 +750,7 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
                         }
 
                         if (hi.glow) {
-                            QColor rc = pal.accentBrass; rc.setAlphaF(0.45);
+                            QColor rc = pal.accentBg; rc.setAlphaF(0.45);
                             p.setPen(QPen(rc, 2.0));
                             p.setBrush(Qt::NoBrush);
                             p.drawEllipse(QPointF(nx, ny), rx * 1.75f, ry * 1.85f);
@@ -810,7 +810,7 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
                         const auto& h0 = ev.heads[0];
                         if (h0.finger >= 1 && h0.finger <= 5) {
                             p.setFont(QFont("Microsoft YaHei UI", 7, QFont::Bold));
-                            p.setPen(pal.accentBrass);
+                            p.setPen(pal.accentBg);
                             float fy = isBass
                                 ? (std::max(h0.ny + stepH * 2.0f, (ev.stemDown ? ev.stemTipY + 2.0f : h0.ny + stepH * 2.0f)))
                                 : (std::min(h0.ny - stepH * 3.2f, (!ev.stemDown ? ev.stemTipY - 13.0f : h0.ny - stepH * 3.2f)));
@@ -926,7 +926,7 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
             if (currentBeat_ >= mStart - 1e-4 && currentBeat_ < mEnd + (isLastBar ? 0.5 : 0.0)) {
                 double frac = std::clamp((currentBeat_ - mStart) / barBeats, 0.0, 1.0);
                 float px = bx0 + notePadL + static_cast<float>(frac) * usableW;
-                QColor pc = isWaiting_ ? pal.accentBrass : pal.statusOnline;
+                QColor pc = pal.accentBg;
                 pc.setAlphaF(0.75);
                 p.setPen(QPen(pc, 2.0));
                 p.drawLine(QPointF(px, topLineY - 10.0f), QPointF(px, botLineY + 10.0f));
@@ -940,7 +940,7 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
                         ? ((wStep == 28) ? midY : (bassA3Y + (26 - wStep) * stepH))
                         : ((wStep == 28) ? midY : (trebleE4Y - (wStep - 30) * stepH));
                     drawEngravedNote(p, px + 8.0f, wy, wStep, wAcc, 1.0, isBassW, 0, wm,
-                                     preferFlats, stepH, midY, trebleE4Y, bassA3Y, pal, pal.statusRecord, false);
+                                     preferFlats, stepH, midY, trebleE4Y, bassA3Y, pal, pal.danger, false);
                 }
             }
         }
@@ -951,7 +951,7 @@ void SheetMusicWidget::paintFullScore(QPainter& p, const DesignPalette& pal) {
         float trackH = H - 20.0f;
         float thumbH = std::max(28.0f, trackH * (H / (H + maxScrollY_)));
         float thumbY = 10.0f + (scrollY_ / maxScrollY_) * (trackH - thumbH);
-        QColor tc = pal.accentBrass;
+        QColor tc = pal.accentBg;
         tc.setAlphaF(0.45);
         p.setPen(Qt::NoPen);
         p.setBrush(tc);

@@ -55,16 +55,16 @@ protected:
         p.setRenderHint(QPainter::Antialiasing, true);
         p.setRenderHint(QPainter::TextAntialiasing, true);
 
-        const auto pal = getPalette(theme_);
+        const ThemeSpec& pal = themeSpec(theme_);
         QRectF r = rect().adjusted(1, 1, -1, -1);
 
         p.setPen(QPen(pal.borderHairline, 1.0));
         p.setBrush(pal.bgElevated);
-        p.drawRoundedRect(r, 10.0, 10.0);
+        p.drawRoundedRect(r, pal.radiusPanel, pal.radiusPanel);
 
         // Header line
         p.setFont(QFont("Microsoft YaHei UI", 9, QFont::DemiBold));
-        p.setPen(pal.accentBrass);
+        p.setPen(pal.accentBg);
         p.drawText(QRectF(r.left() + 16, r.top() + 8, 240, 20),
                    Qt::AlignLeft | Qt::AlignVCenter,
                    QStringLiteral("真琴力度实测仪（按下任意琴键感受力度分层）"));
@@ -114,13 +114,13 @@ protected:
             QColor bd = pal.borderHairline;
             QColor tx = pal.textSecondary;
             if (isExact) {
-                bg = pal.accentBrass;
-                bd = pal.accentBrass;
-                tx = (theme_ == UiTheme::ObsidianDark) ? QColor("#11100E") : QColor("#FFFDFA");
+                bg = pal.accentBg;
+                bd = pal.accentBg;
+                tx = pal.accentFg;
             } else if (lit) {
-                bg = pal.accentBrassSoft;
-                bd = pal.accentBrass;
-                tx = pal.accentBrass;
+                bg = pal.accentSoft;
+                bd = pal.accentBg;
+                tx = pal.accentBg;
             }
 
             p.setPen(QPen(bd, isExact ? 1.5 : 1.0));
@@ -139,7 +139,7 @@ protected:
     }
 
 private:
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     int lastNote_ = 60;
     int lastVelocity_ = 0;
     float targetLevel_ = 0.0f;
@@ -165,12 +165,12 @@ protected:
         p.setRenderHint(QPainter::Antialiasing, true);
         p.setRenderHint(QPainter::TextAntialiasing, true);
 
-        const auto pal = getPalette(theme_);
+        const ThemeSpec& pal = themeSpec(theme_);
         QRectF r = rect().adjusted(0, 0, -1, -1);
 
         p.setPen(QPen(pal.borderHairline, 0.8));
         p.setBrush(pal.staffBg);
-        p.drawRoundedRect(r, 8.0, 8.0);
+        p.drawRoundedRect(r, pal.radiusPanel, pal.radiusPanel);
 
         float cx = static_cast<float>(r.center().x());
         float cy = static_cast<float>(r.center().y());
@@ -250,7 +250,7 @@ protected:
             drawTreble(static_cast<float>(r.left()) + 34.0f, cy + gap, 4.5f, pal.staffClef);
             QFont sf("Segoe UI Symbol", 13, QFont::Bold);
             p.setFont(sf);
-            p.setPen(pal.accentBrass);
+            p.setPen(pal.accentBg);
             // Treble sharp Y positions (in half-gaps from center B4): F5(-4), C5(-1), G5(-5), D5(-2)
             static const float kSharpY[4] = { -2.0f, -0.5f, -2.5f, -1.0f };
             // Treble flat Y positions: B4(0), E5(-1.5), A4(0.5)
@@ -278,7 +278,7 @@ protected:
         switch (kind_) {
             case 0: // TrebleClef
                 drawFiveLines(cy);
-                drawTreble(cx - 18, cy + gap, 4.7f, pal.accentBrass);
+                drawTreble(cx - 18, cy + gap, 4.7f, pal.accentBg);
                 drawNoteHead(cx + 24, cy + gap, true, pal.handRight);
                 p.setFont(QFont("Microsoft YaHei UI", 8, QFont::Bold));
                 p.setPen(pal.handRight);
@@ -300,22 +300,22 @@ protected:
                         p.drawLine(QPointF(cx - 40, ym + i * 5.0f), QPointF(cx + 48, ym + i * 5.0f));
                     }
                 }
-                p.setPen(QPen(pal.accentBrass, 2.2));
+                p.setPen(QPen(pal.accentBg, 2.2));
                 p.drawLine(QPointF(cx - 40, cy - 28), QPointF(cx - 40, cy + 28));
-                drawGlyphText("{", pal.accentBrass, 30, false, "Times New Roman");
+                drawGlyphText("{", pal.accentBg, 30, false, "Times New Roman");
                 break;
             case 3: // MiddleCLedger
                 drawFiveLines(cy - 6.0f);
-                p.setPen(QPen(pal.accentBrass, 1.5));
+                p.setPen(QPen(pal.accentBg, 1.5));
                 p.drawLine(QPointF(cx - 14, cy + 21.0f), QPointF(cx + 14, cy + 21.0f));
-                drawNoteHead(cx, cy + 21.0f, true, pal.accentBrass);
+                drawNoteHead(cx, cy + 21.0f, true, pal.accentBg);
                 p.setFont(QFont("Microsoft YaHei UI", 8, QFont::Bold));
-                p.setPen(pal.accentBrass);
+                p.setPen(pal.accentBg);
                 p.drawText(QRectF(cx + 18, cy + 11.0f, 64, 20), Qt::AlignLeft | Qt::AlignVCenter, "中央 C4");
                 break;
             case 4: // Sharp
                 drawFiveLines(cy);
-                drawGlyphText(QStringLiteral("♯"), pal.accentBrass, 28, false, "Segoe UI Symbol");
+                drawGlyphText(QStringLiteral("♯"), pal.accentBg, 28, false, "Segoe UI Symbol");
                 break;
             case 5: // Flat
                 drawFiveLines(cy);
@@ -333,35 +333,35 @@ protected:
             case 12: drawKeySig(0); break; // KeyAm
             case 13: // WholeNote
                 drawFiveLines(cy);
-                drawNoteHead(cx, cy, false, pal.accentBrass, 7.6f, 5.2f);
+                drawNoteHead(cx, cy, false, pal.accentBg, 7.6f, 5.2f);
                 break;
             case 14: // HalfNote
                 drawFiveLines(cy);
-                drawNoteHead(cx, cy + gap * 0.5f, false, pal.accentBrass);
-                drawStem(cx, cy + gap * 0.5f, true, 26.0f, pal.accentBrass);
+                drawNoteHead(cx, cy + gap * 0.5f, false, pal.accentBg);
+                drawStem(cx, cy + gap * 0.5f, true, 26.0f, pal.accentBg);
                 break;
             case 15: // QuarterNote
                 drawFiveLines(cy);
-                drawNoteHead(cx, cy + gap * 0.5f, true, pal.accentBrass);
-                drawStem(cx, cy + gap * 0.5f, true, 26.0f, pal.accentBrass);
+                drawNoteHead(cx, cy + gap * 0.5f, true, pal.accentBg);
+                drawStem(cx, cy + gap * 0.5f, true, 26.0f, pal.accentBg);
                 break;
             case 16: // EighthNote (beamed pair)
                 drawFiveLines(cy);
-                drawNoteHead(cx - 16, cy + gap * 0.5f, true, pal.accentBrass);
-                drawNoteHead(cx + 16, cy + gap * 0.5f, true, pal.accentBrass);
-                drawStem(cx - 16, cy + gap * 0.5f, true, 26.0f, pal.accentBrass);
-                drawStem(cx + 16, cy + gap * 0.5f, true, 26.0f, pal.accentBrass);
-                p.setPen(QPen(pal.accentBrass, 3.8, Qt::SolidLine, Qt::FlatCap));
+                drawNoteHead(cx - 16, cy + gap * 0.5f, true, pal.accentBg);
+                drawNoteHead(cx + 16, cy + gap * 0.5f, true, pal.accentBg);
+                drawStem(cx - 16, cy + gap * 0.5f, true, 26.0f, pal.accentBg);
+                drawStem(cx + 16, cy + gap * 0.5f, true, 26.0f, pal.accentBg);
+                p.setPen(QPen(pal.accentBg, 3.8, Qt::SolidLine, Qt::FlatCap));
                 p.drawLine(QPointF(cx - 10.4f, cy + gap * 0.5f - 25.0f),
                            QPointF(cx + 21.6f, cy + gap * 0.5f - 25.0f));
                 break;
             case 17: // SixteenthNote (double-beamed pair)
                 drawFiveLines(cy);
-                drawNoteHead(cx - 16, cy + gap * 0.5f, true, pal.accentBrass);
-                drawNoteHead(cx + 16, cy + gap * 0.5f, true, pal.accentBrass);
-                drawStem(cx - 16, cy + gap * 0.5f, true, 26.0f, pal.accentBrass);
-                drawStem(cx + 16, cy + gap * 0.5f, true, 26.0f, pal.accentBrass);
-                p.setPen(QPen(pal.accentBrass, 3.0, Qt::SolidLine, Qt::FlatCap));
+                drawNoteHead(cx - 16, cy + gap * 0.5f, true, pal.accentBg);
+                drawNoteHead(cx + 16, cy + gap * 0.5f, true, pal.accentBg);
+                drawStem(cx - 16, cy + gap * 0.5f, true, 26.0f, pal.accentBg);
+                drawStem(cx + 16, cy + gap * 0.5f, true, 26.0f, pal.accentBg);
+                p.setPen(QPen(pal.accentBg, 3.0, Qt::SolidLine, Qt::FlatCap));
                 p.drawLine(QPointF(cx - 10.4f, cy + gap * 0.5f - 25.0f),
                            QPointF(cx + 21.6f, cy + gap * 0.5f - 25.0f));
                 p.drawLine(QPointF(cx - 10.4f, cy + gap * 0.5f - 19.0f),
@@ -369,22 +369,22 @@ protected:
                 break;
             case 18: // DottedHalf
                 drawFiveLines(cy);
-                drawNoteHead(cx - 6, cy + gap * 0.5f, false, pal.accentBrass);
-                drawStem(cx - 6, cy + gap * 0.5f, true, 26.0f, pal.accentBrass);
+                drawNoteHead(cx - 6, cy + gap * 0.5f, false, pal.accentBg);
+                drawStem(cx - 6, cy + gap * 0.5f, true, 26.0f, pal.accentBg);
                 p.setPen(Qt::NoPen);
-                p.setBrush(pal.accentBrass);
+                p.setBrush(pal.accentBg);
                 p.drawEllipse(QPointF(cx + 9.0f, cy + gap * 0.5f), 2.8f, 2.8f);
                 break;
             case 19: // RestsGroup
                 drawFiveLines(cy);
                 p.setPen(Qt::NoPen);
-                p.setBrush(pal.accentBrass);
+                p.setBrush(pal.accentBg);
                 // Whole rest (hangs under 4th line)
                 p.drawRect(QRectF(cx - 44, cy - gap, 14, 4.5));
                 // Half rest (sits on 3rd line)
                 p.drawRect(QRectF(cx - 16, cy - 4.5, 14, 4.5));
                 // Quarter rest zigzag
-                p.setPen(QPen(pal.accentBrass, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                p.setPen(QPen(pal.accentBg, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
                 {
                     QPainterPath qp;
                     qp.moveTo(cx + 16, cy - 12);
@@ -394,7 +394,7 @@ protected:
                     p.drawPath(qp);
                 }
                 // Eighth rest
-                p.setBrush(pal.accentBrass);
+                p.setBrush(pal.accentBg);
                 p.drawEllipse(QPointF(cx + 40, cy - 3), 2.6, 2.6);
                 p.drawLine(QPointF(cx + 42, cy - 3), QPointF(cx + 37, cy + 11));
                 break;
@@ -408,7 +408,7 @@ protected:
                 const char* botS[4] = { "4", "4", "4", "8" };
                 int idx = kind_ - 20;
                 p.setFont(QFont("Georgia", 18, QFont::Bold));
-                p.setPen(pal.accentBrass);
+                p.setPen(pal.accentBg);
                 p.drawText(QRectF(cx - 24, cy - 22, 48, 22), Qt::AlignCenter, topS[idx]);
                 p.drawText(QRectF(cx - 24, cy - 1, 48, 22), Qt::AlignCenter, botS[idx]);
                 break;
@@ -417,10 +417,10 @@ protected:
             case 25: drawGlyphText("p",  pal.handLeft, 24, true); break;
             case 26: drawGlyphText("mp", pal.textPrimary, 24, true); break;
             case 27: drawGlyphText("mf", pal.textPrimary, 24, true); break;
-            case 28: drawGlyphText("f",  pal.accentBrass, 24, true); break;
-            case 29: drawGlyphText("ff", pal.accentBrass, 24, true); break;
+            case 28: drawGlyphText("f",  pal.accentBg, 24, true); break;
+            case 29: drawGlyphText("ff", pal.accentBg, 24, true); break;
             case 30: // Crescendo <
-                p.setPen(QPen(pal.accentBrass, 2.4, Qt::SolidLine, Qt::RoundCap));
+                p.setPen(QPen(pal.accentBg, 2.4, Qt::SolidLine, Qt::RoundCap));
                 p.drawLine(QPointF(cx - 38, cy), QPointF(cx + 38, cy - 13));
                 p.drawLine(QPointF(cx - 38, cy), QPointF(cx + 38, cy + 13));
                 break;
@@ -443,65 +443,65 @@ protected:
                     p.drawPath(tp);
                 }
                 // Slur (different pitches) right
-                drawNoteHead(cx + 14, cy + gap, true, pal.accentBrass);
-                drawNoteHead(cx + 42, cy - gap * 0.5f, true, pal.accentBrass);
+                drawNoteHead(cx + 14, cy + gap, true, pal.accentBg);
+                drawNoteHead(cx + 42, cy - gap * 0.5f, true, pal.accentBg);
                 {
                     QPainterPath sp;
                     sp.moveTo(cx + 14, cy + gap - 9);
                     sp.quadTo(cx + 26, cy - gap - 12, cx + 42, cy - gap * 0.5f - 8);
-                    p.setPen(QPen(pal.accentBrass, 2.0));
+                    p.setPen(QPen(pal.accentBg, 2.0));
                     p.setBrush(Qt::NoBrush);
                     p.drawPath(sp);
                 }
                 break;
             case 33: // Staccato
                 drawFiveLines(cy);
-                drawNoteHead(cx, cy, true, pal.accentBrass);
-                drawStem(cx, cy, true, 24.0f, pal.accentBrass);
+                drawNoteHead(cx, cy, true, pal.accentBg);
+                drawStem(cx, cy, true, 24.0f, pal.accentBg);
                 p.setPen(Qt::NoPen);
-                p.setBrush(pal.accentBrass);
+                p.setBrush(pal.accentBg);
                 p.drawEllipse(QPointF(cx, cy + 10.5f), 2.8f, 2.8f);
                 break;
             case 34: // Accent >
                 drawFiveLines(cy);
-                drawNoteHead(cx, cy + 4, true, pal.accentBrass);
-                drawStem(cx, cy + 4, true, 24.0f, pal.accentBrass);
-                p.setPen(QPen(pal.accentBrass, 2.2, Qt::SolidLine, Qt::RoundCap));
+                drawNoteHead(cx, cy + 4, true, pal.accentBg);
+                drawStem(cx, cy + 4, true, 24.0f, pal.accentBg);
+                p.setPen(QPen(pal.accentBg, 2.2, Qt::SolidLine, Qt::RoundCap));
                 p.drawLine(QPointF(cx - 8, cy + 13), QPointF(cx + 8, cy + 17));
                 p.drawLine(QPointF(cx - 8, cy + 21), QPointF(cx + 8, cy + 17));
                 break;
             case 35: // Fermata
                 drawFiveLines(cy + 6);
-                drawNoteHead(cx, cy + 6, false, pal.accentBrass, 7.2f, 5.0f);
+                drawNoteHead(cx, cy + 6, false, pal.accentBg, 7.2f, 5.0f);
                 {
                     QPainterPath fp;
                     fp.moveTo(cx - 15, cy - 8);
                     fp.quadTo(cx, cy - 26, cx + 15, cy - 8);
-                    p.setPen(QPen(pal.accentBrass, 2.3, Qt::SolidLine, Qt::RoundCap));
+                    p.setPen(QPen(pal.accentBg, 2.3, Qt::SolidLine, Qt::RoundCap));
                     p.setBrush(Qt::NoBrush);
                     p.drawPath(fp);
                 }
                 p.setPen(Qt::NoPen);
-                p.setBrush(pal.accentBrass);
+                p.setBrush(pal.accentBg);
                 p.drawEllipse(QPointF(cx, cy - 10), 2.6, 2.6);
                 break;
             case 36: // PedalMark
-                drawGlyphText("Ped.  ———  *", pal.accentBrass, 16, true);
+                drawGlyphText("Ped.  ———  *", pal.accentBg, 16, true);
                 break;
             case 37: // RepeatBar
                 drawFiveLines(cy);
-                p.setPen(QPen(pal.accentBrass, 4.0));
+                p.setPen(QPen(pal.accentBg, 4.0));
                 p.drawLine(QPointF(cx + 16, cy - 2 * gap), QPointF(cx + 16, cy + 2 * gap));
-                p.setPen(QPen(pal.accentBrass, 1.4));
+                p.setPen(QPen(pal.accentBg, 1.4));
                 p.drawLine(QPointF(cx + 10, cy - 2 * gap), QPointF(cx + 10, cy + 2 * gap));
                 p.setPen(Qt::NoPen);
-                p.setBrush(pal.accentBrass);
+                p.setBrush(pal.accentBg);
                 p.drawEllipse(QPointF(cx + 3, cy - gap * 0.5f), 2.6, 2.6);
                 p.drawEllipse(QPointF(cx + 3, cy + gap * 0.5f), 2.6, 2.6);
                 break;
             case 38: // VoltaBrackets
                 drawFiveLines(cy + 10);
-                p.setPen(QPen(pal.accentBrass, 1.8));
+                p.setPen(QPen(pal.accentBg, 1.8));
                 p.drawLine(QPointF(cx - 56, cy - 16), QPointF(cx - 56, cy - 28));
                 p.drawLine(QPointF(cx - 56, cy - 28), QPointF(cx - 4, cy - 28));
                 p.drawLine(QPointF(cx + 4, cy - 16), QPointF(cx + 4, cy - 28));
@@ -517,7 +517,7 @@ protected:
 
 private:
     int kind_ = 0;
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
 };
 
 // ============================================================================

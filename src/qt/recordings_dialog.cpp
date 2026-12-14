@@ -1,4 +1,5 @@
 #include "recordings_dialog.h"
+#include "theme_manager.h"
 
 #include <QDateTime>
 #include <QDesktopServices>
@@ -29,7 +30,8 @@ RecordingsDialog::RecordingsDialog(MidiRecorder& recorder,
       theme_(theme) {
     setWindowTitle(QStringLiteral("录音库与一键看谱复盘"));
     resize(660, 480);
-    setStyleSheet(buildGlobalStyleSheet(theme));
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this,
+            [this](UiTheme t, bool) { setTheme(t); });
 
     QDir().mkpath(recordingsDir_);
 
@@ -70,6 +72,7 @@ RecordingsDialog::RecordingsDialog(MidiRecorder& recorder,
         : QStringLiteral("暂无刚录制的演奏。点击主界面顶部「● 录音」弹奏一段后即可在此复盘或保存。");
     auto* curSub = new QLabel(curDetail, curCard);
     curSub->setProperty("muted", true);
+    curSub->setProperty("readout", true);
     curInfo->addWidget(curTitle);
     curInfo->addWidget(curSub);
     curLay->addLayout(curInfo, 1);
@@ -82,7 +85,7 @@ RecordingsDialog::RecordingsDialog(MidiRecorder& recorder,
         accept();
     });
 
-    auto* revCurBtn = new QPushButton(QStringLiteral("🎼 看谱/瀑布流复盘"), curCard);
+    auto* revCurBtn = new QPushButton(QStringLiteral("看谱/瀑布流复盘"), curCard);
     revCurBtn->setProperty("accent", true);
     revCurBtn->setEnabled(recorder_.hasRecording());
     revCurBtn->setCursor(Qt::PointingHandCursor);
@@ -121,6 +124,11 @@ RecordingsDialog::RecordingsDialog(MidiRecorder& recorder,
     rebuildFileList();
 }
 
+void RecordingsDialog::setTheme(UiTheme theme) {
+    theme_ = theme;
+    update();
+}
+
 void RecordingsDialog::rebuildFileList() {
     while (QLayoutItem* item = listLay_->takeAt(0)) {
         if (item->widget()) item->widget()->deleteLater();
@@ -156,6 +164,7 @@ void RecordingsDialog::rebuildFileList() {
                     .arg(std::max<qint64>(1, fi.size() / 1024)),
                 rowCard);
             meta->setProperty("muted", true);
+            meta->setProperty("readout", true);
             info->addWidget(name);
             info->addWidget(meta);
             rl->addLayout(info, 1);
@@ -169,7 +178,7 @@ void RecordingsDialog::rebuildFileList() {
                 accept();
             });
 
-            auto* revBtn = new QPushButton(QStringLiteral("🎼 复盘"), rowCard);
+            auto* revBtn = new QPushButton(QStringLiteral("复盘"), rowCard);
             revBtn->setProperty("accent", true);
             revBtn->setCursor(Qt::PointingHandCursor);
             connect(revBtn, &QPushButton::clicked, this, [this, fullPath]() {

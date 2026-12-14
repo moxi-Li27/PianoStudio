@@ -10,11 +10,14 @@
 
 class QFrame;
 class QLabel;
+class QPaintEvent;
 class QPushButton;
 class QStackedWidget;
 class QTimer;
 
 namespace piano::qtui {
+
+class ChromeFrame;
 
 enum class WizardMonitorChoice {
     None = 0,
@@ -35,6 +38,10 @@ public:
 
     WizardMonitorChoice chosenMode() const { return chosenMode_; }
     bool skipped() const { return skipped_; }
+    void setTheme(UiTheme theme);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
 
 private:
     void buildStep1Cable(QWidget* page);
@@ -59,19 +66,22 @@ private:
     QStackedWidget* stack_ = nullptr;
 
     // Step 1 widgets
-    QFrame* detectCard_ = nullptr;
+    ChromeFrame* guideCard_ = nullptr;
+    ChromeFrame* detectCard_ = nullptr;
     QLabel* detectStatusLbl_ = nullptr;
     QLabel* detectDeviceLbl_ = nullptr;
     QPushButton* step1NextBtn_ = nullptr;
+    bool lastConnected_ = false;
 
     // Step 2 widgets
+    ChromeFrame* keyCard_ = nullptr;
     QWidget* miniKeysWidget_ = nullptr;
     QLabel* keyTestStatusLbl_ = nullptr;
     QPushButton* step2NextBtn_ = nullptr;
     int lastTestedMidi_ = -1;
 
     // Step 3 widgets
-    std::array<QFrame*, 3> modeCards_{};
+    std::array<ChromeFrame*, 3> modeCards_{};
     std::array<QPushButton*, 3> modePickBtns_{};
 
     QTimer* pollTimer_ = nullptr;

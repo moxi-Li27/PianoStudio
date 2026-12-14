@@ -58,7 +58,7 @@ private:
                               const QString& actionText = QString(),
                               std::function<void()> onAction = nullptr);
 
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     int activeCategory_ = 0;
     std::array<QPushButton*, 6> catBtns_{};
     QStackedWidget* catStack_ = nullptr;

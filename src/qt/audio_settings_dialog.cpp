@@ -1,4 +1,5 @@
 #include "audio_settings_dialog.h"
+#include "theme_manager.h"
 #include "toggle_switch.h"
 
 #include <QAbstractItemView>
@@ -27,7 +28,8 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     : QDialog(parent), audio_(audio), synth_(synth), midi_(midi), theme_(theme) {
     setWindowTitle(QStringLiteral("音频、驱动与乐器设置"));
     setMinimumWidth(640);
-    setStyleSheet(buildGlobalStyleSheet(theme_));
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this,
+            [this](UiTheme t, bool) { setTheme(t); });
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(20, 20, 20, 20);
@@ -39,6 +41,7 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     title->setStyleSheet("font-size:16px; font-weight:700;");
     latencyBadge_ = new QLabel(this);
     latencyBadge_->setProperty("muted", true);
+    latencyBadge_->setProperty("readout", true);
     hdrRow->addWidget(title);
     hdrRow->addStretch();
     hdrRow->addWidget(latencyBadge_);
@@ -124,6 +127,7 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     volumeValLbl_ = new QLabel(card2);
     volumeValLbl_->setFixedWidth(48);
     volumeValLbl_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    volumeValLbl_->setProperty("readout", true);
     volRow->addWidget(volumeSlider_, 1);
     volRow->addWidget(volumeValLbl_);
     form2->addRow(QStringLiteral("主音量"), volRow);
@@ -134,6 +138,7 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     reverbValLbl_ = new QLabel(card2);
     reverbValLbl_->setFixedWidth(48);
     reverbValLbl_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    reverbValLbl_->setProperty("readout", true);
     revRow->addWidget(reverbSlider_, 1);
     revRow->addWidget(reverbValLbl_);
     form2->addRow(QStringLiteral("音乐厅混响"), revRow);
@@ -158,6 +163,7 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     auto* gpuRow = new QHBoxLayout();
     gpuWaterfallSwitch_ = new ToggleSwitch(card2);
     gpuWaterfallSwitch_->setIsToggled(waterfallGpuEnabled);
+    gpuWaterfallSwitch_->setTheme(theme_);
     auto* gpuHintLbl = new QLabel(QStringLiteral("开启 OpenGL GPU 硬件加速（老旧核显/驱动异常可一键回退 CPU 渲染）"), card2);
     gpuHintLbl->setProperty("muted", true);
     gpuHintLbl->setWordWrap(true);
@@ -337,7 +343,13 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
         if (!syncing_ && idx >= 0) synth_.setTranspose(transposeCombo_->itemData(idx).toInt());
     });
 
+    setTheme(theme_);
     refreshDevices();
+}
+
+void AudioSettingsDialog::setTheme(UiTheme theme) {
+    theme_ = theme;
+    if (gpuWaterfallSwitch_) gpuWaterfallSwitch_->setTheme(theme);
 }
 
 void AudioSettingsDialog::refreshDevices() {

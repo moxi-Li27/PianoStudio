@@ -85,12 +85,12 @@ protected:
         p.setRenderHint(QPainter::Antialiasing, true);
         p.setRenderHint(QPainter::TextAntialiasing, true);
 
-        const auto pal = getPalette(theme_);
+        const ThemeSpec& pal = themeSpec(theme_);
         QRectF cardRect = rect().adjusted(1, 1, -1, -1);
 
         p.setPen(QPen(pal.borderHairline, 1.0));
         p.setBrush(pal.staffBg);
-        p.drawRoundedRect(cardRect, 12.0, 12.0);
+        p.drawRoundedRect(cardRect, pal.radiusPanel, pal.radiusPanel);
 
         if (mode_ == DrillMode::RhythmTap) {
             paintRhythmStage(p, cardRect, pal);
@@ -101,8 +101,8 @@ protected:
         // Bottom feedback bar inside card
         QRectF fbRect(cardRect.left() + 20, cardRect.bottom() - 36, cardRect.width() - 40, 26);
         QColor fbCol = pal.textMuted;
-        if (feedbackState_ == 1) fbCol = pal.statusOnline;
-        else if (feedbackState_ == -1) fbCol = pal.statusRecord;
+        if (feedbackState_ == 1) fbCol = pal.accentBg;
+        else if (feedbackState_ == -1) fbCol = pal.danger;
 
         p.setFont(QFont("Microsoft YaHei UI", 10, feedbackState_ == 0 ? QFont::Normal : QFont::DemiBold));
         p.setPen(fbCol);
@@ -119,7 +119,7 @@ private:
         if (question_.targetNotes.size() > 1) {
             return QStringLiteral("请同时弹下这组和弦音符（支持真琴 MIDI 或鼠标点按）");
         }
-        return QStringLiteral("请认出谱面上的金色音符，并在琴键上弹下");
+        return QStringLiteral("请认出谱面上的高亮音符，并在琴键上弹下");
     }
 
     bool useBassClef(int midiNote) const {
@@ -128,7 +128,7 @@ private:
         return false;
     }
 
-    void paintRhythmStage(QPainter& p, const QRectF& cardRect, const DesignPalette& pal) {
+    void paintRhythmStage(QPainter& p, const QRectF& cardRect, const ThemeSpec& pal) {
         p.setFont(QFont("Microsoft YaHei UI", 9, QFont::DemiBold));
         p.setPen(pal.textSecondary);
         p.drawText(QRectF(cardRect.left() + 20, cardRect.top() + 12, cardRect.width() - 40, 22),
@@ -179,10 +179,10 @@ private:
             const auto& ev = rhythmPattern_[i];
             float ex = beatAreaLeft + static_cast<float>(ev.startBeat / 4.0) * beatAreaW;
 
-            QColor col = pal.accentBrass;
-            if (ev.hitState == 1) col = pal.statusOnline;
+            QColor col = pal.accentBg;
+            if (ev.hitState == 1) col = pal.accentBg;
             else if (ev.hitState == 2) col = pal.handLeft;
-            else if (ev.hitState == -1) col = pal.statusRecord;
+            else if (ev.hitState == -1) col = pal.danger;
 
             if (ev.isRest) {
                 p.setPen(pal.staffClef);
@@ -257,7 +257,7 @@ private:
                 p.drawText(QRectF(ex - 26, midY - 72, 52, 18), Qt::AlignCenter, tag);
             } else if (ev.hitState == -1) {
                 p.setFont(QFont("Microsoft YaHei UI", 8, QFont::Bold));
-                p.setPen(pal.statusRecord);
+                p.setPen(pal.danger);
                 p.drawText(QRectF(ex - 18, midY - 72, 36, 18), Qt::AlignCenter, QStringLiteral("漏拍"));
             }
         }
@@ -265,7 +265,7 @@ private:
         // Playhead sweep
         if (rhythmRunning_ && rhythmCountInLeft_ == 0) {
             float px = beatAreaLeft + static_cast<float>(std::clamp(rhythmCurBeat_ / 4.0, 0.0, 1.0)) * beatAreaW;
-            p.setPen(QPen(pal.statusOnline, 2.4));
+            p.setPen(QPen(pal.accentBg, 2.4));
             p.drawLine(QPointF(px, midY - 62), QPointF(px, midY + 46));
         }
 
@@ -273,19 +273,19 @@ private:
         if (rhythmRunning_ && rhythmCountInLeft_ > 0) {
             QRectF badge(cardRect.center().x() - 60, cardRect.center().y() - 42, 120, 84);
             QColor bg = pal.bgElevated; bg.setAlphaF(0.95);
-            p.setPen(QPen(pal.accentBrass, 2.0));
+            p.setPen(QPen(pal.accentBg, 2.0));
             p.setBrush(bg);
-            p.drawRoundedRect(badge, 12.0, 12.0);
+            p.drawRoundedRect(badge, pal.radiusControl, pal.radiusControl);
             p.setFont(QFont("Microsoft YaHei UI", 9, QFont::DemiBold));
             p.setPen(pal.textSecondary);
             p.drawText(QRectF(badge.left(), badge.top() + 8, badge.width(), 18), Qt::AlignCenter, QStringLiteral("预备拍"));
             p.setFont(QFont("Georgia", 28, QFont::Bold));
-            p.setPen(pal.accentBrass);
+            p.setPen(pal.accentBg);
             p.drawText(QRectF(badge.left(), badge.top() + 24, badge.width(), 50), Qt::AlignCenter, QString::number(rhythmCountInLeft_));
         }
     }
 
-    void paintGrandStaffDrill(QPainter& p, const QRectF& cardRect, const DesignPalette& pal) {
+    void paintGrandStaffDrill(QPainter& p, const QRectF& cardRect, const ThemeSpec& pal) {
         p.setFont(QFont("Microsoft YaHei UI", 9, QFont::DemiBold));
         p.setPen(pal.textSecondary);
         QString modeHint;
@@ -306,7 +306,7 @@ private:
 
         if (hintActive_ && feedbackState_ != 1) {
             p.setFont(QFont("Microsoft YaHei UI", 9, QFont::DemiBold));
-            p.setPen(pal.accentBrass);
+            p.setPen(pal.accentBg);
             p.drawText(QRectF(cardRect.right() - 165, cardRect.top() + 12, 145, 22),
                        Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("✦ 下方琴键已提示"));
         }
@@ -337,11 +337,11 @@ private:
         p.setPen(QPen(pal.staffLine, 1.4));
         p.drawLine(QPointF(staffRight, topLineY), QPointF(staffRight, botLineY));
 
-        QColor guideCol = pal.middleC; guideCol.setAlphaF(0.24);
+        QColor guideCol = pal.accentBg; guideCol.setAlphaF(0.24);
         p.setPen(QPen(guideCol, 1.0, Qt::DashLine));
         p.drawLine(QPointF(staffLeft + 74.0f, midY), QPointF(staffRight - 58.0f, midY));
         p.setFont(QFont("Microsoft YaHei UI", 8, QFont::DemiBold));
-        p.setPen(pal.middleC);
+        p.setPen(pal.accentBg);
         p.drawText(QRectF(staffRight - 56.0f, midY - 10.0f, 52.0f, 20.0f),
                    Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("中央 C4"));
 
@@ -354,19 +354,19 @@ private:
         if (mode_ == DrillMode::EarTraining && feedbackState_ != 1) {
             QRectF mysteryBox(targetX - 115, midY - 34, 230, 68);
             QColor bg = pal.bgElevated; bg.setAlphaF(0.92);
-            p.setPen(QPen(pal.accentBrass, 1.6, Qt::DashLine));
+            p.setPen(QPen(pal.accentBg, 1.6, Qt::DashLine));
             p.setBrush(bg);
-            p.drawRoundedRect(mysteryBox, 12.0, 12.0);
+            p.drawRoundedRect(mysteryBox, pal.radiusControl, pal.radiusControl);
             p.setFont(QFont("Microsoft YaHei UI", 16, QFont::Bold));
-            p.setPen(pal.accentBrass);
+            p.setPen(pal.accentBg);
             p.drawText(QRectF(mysteryBox.left(), mysteryBox.top() + 8, mysteryBox.width(), 28),
-                       Qt::AlignCenter, QStringLiteral("🔊  ？"));
+                       Qt::AlignCenter, QStringLiteral(" ？"));
             p.setFont(QFont("Microsoft YaHei UI", 9));
             p.setPen(pal.textSecondary);
             p.drawText(QRectF(mysteryBox.left(), mysteryBox.top() + 38, mysteryBox.width(), 22),
                        Qt::AlignCenter, QStringLiteral("听音后在钢琴上弹下对应琴键"));
         } else {
-            QColor targetCol = (feedbackState_ == 1) ? pal.statusOnline : pal.accentBrass;
+            QColor targetCol = pal.accentBg;
             drawNoteCluster(p, question_.targetNotes, question_.preferFlats, targetX,
                             stepH, midY, trebleE4Y, bassA3Y, pal, targetCol,
                             showTargetLabel_ || feedbackState_ == 1, true);
@@ -374,7 +374,7 @@ private:
 
         if (!wrongNotes_.empty()) {
             drawNoteCluster(p, wrongNotes_, question_.preferFlats, wrongX,
-                            stepH, midY, trebleE4Y, bassA3Y, pal, pal.statusRecord,
+                            stepH, midY, trebleE4Y, bassA3Y, pal, pal.danger,
                             true, false);
         }
     }
@@ -412,7 +412,7 @@ private:
                          float midY,
                          float trebleE4Y,
                          float bassA3Y,
-                         const DesignPalette& pal,
+                         const ThemeSpec& pal,
                          const QColor& col,
                          bool showLabel,
                          bool isTarget) {
@@ -477,7 +477,7 @@ private:
             }
 
             if (isTarget && successFlash_ > 0.04f) {
-                QColor rc = pal.statusOnline; rc.setAlphaF(successFlash_ * 0.55f);
+                QColor rc = pal.accentBg; rc.setAlphaF(successFlash_ * 0.55f);
                 p.setPen(QPen(rc, 2.0)); p.setBrush(Qt::NoBrush);
                 float rr = rx * (1.4f + (1.0f - successFlash_) * 1.6f);
                 p.drawEllipse(QPointF(nx, ny), rr, rr * 0.85f);
@@ -525,7 +525,7 @@ private:
         }
     }
 
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     DrillMode mode_ = DrillMode::SightReading;
     SightReadingQuestion question_;
     std::vector<RhythmEvent> rhythmPattern_;

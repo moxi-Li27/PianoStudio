@@ -98,7 +98,7 @@ signals:
     void audioAccompanimentOffsetResetRequested();
 
 private:
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     bool syncing_ = false;
 
     std::array<QPushButton*, 4> handBtns_{};

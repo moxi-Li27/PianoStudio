@@ -1,4 +1,5 @@
 #include "plugin_editor_window.h"
+#include "theme_manager.h"
 
 #include <QCloseEvent>
 #include <QEvent>
@@ -13,9 +14,12 @@
 namespace piano::qtui {
 
 PluginEditorWindow::PluginEditorWindow(UiTheme theme, QWidget* parent)
-    : QWidget(parent, Qt::Window) {
+    : QWidget(parent, Qt::Window), theme_(theme) {
     setAttribute(Qt::WA_DeleteOnClose, false);
-    setStyleSheet(buildGlobalStyleSheet(theme));
+    setAutoFillBackground(true);
+    setBackgroundRole(QPalette::Window);
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this,
+            [this](UiTheme t, bool) { setTheme(t); });
 
     auto* lay = new QVBoxLayout(this);
     lay->setContentsMargins(0, 0, 0, 0);
@@ -28,6 +32,11 @@ PluginEditorWindow::PluginEditorWindow(UiTheme theme, QWidget* parent)
     hostCanvas_->setAttribute(Qt::WA_PaintOnScreen, true);
     hostCanvas_->setAttribute(Qt::WA_NoSystemBackground, true);
     lay->addWidget(hostCanvas_, 1);
+}
+
+void PluginEditorWindow::setTheme(UiTheme theme) {
+    theme_ = theme;
+    update();
 }
 
 PluginEditorWindow::~PluginEditorWindow() {

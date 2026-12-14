@@ -17,6 +17,7 @@ class ScoreImportDialog : public QDialog {
     Q_OBJECT
 public:
     ScoreImportDialog(SongLibrary& library, UiTheme theme, QWidget* parent = nullptr);
+    void setTheme(UiTheme theme);
 
     QString firstImportedFilePath() const { return firstImportedPath_; }
     int importedCount() const { return importedCount_; }

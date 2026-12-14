@@ -28,6 +28,7 @@ public:
 
     void updateLivePedals(const PedalState& pedals);
     void notifyLiveVelocity(int rawVel, int mappedVel);
+    void setTheme(UiTheme theme);
 
 signals:
     void velocityProfileChanged(const VelocityCurveProfile& profile);
@@ -37,7 +38,7 @@ private:
     void selectPreset(VelocityPreset preset, bool emitSignal = true);
     void selectKeyCount(int keyCount, bool emitSignal = true);
 
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     VelocityCurveProfile profile_{};
     int keyCount_ = 88;
 

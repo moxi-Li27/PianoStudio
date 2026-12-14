@@ -1,16 +1,41 @@
 #include "audio_troubleshooter_dialog.h"
 #include "music_theory.h"
+#include "theme_chrome.h"
+#include "theme_manager.h"
 
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
 #include <QPushButton>
+#include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
 
 #include <cmath>
 
 namespace piano::qtui {
+
+namespace {
+
+void setLabelTone(QLabel* label, const char* tone) {
+    if (!label) return;
+    const QString value = tone ? QString::fromLatin1(tone) : QString();
+    if (label->property("tone").toString() == value) return;
+    label->setProperty("tone", value);
+    label->style()->unpolish(label);
+    label->style()->polish(label);
+}
+
+void setLabelText(QLabel* label, const QString& text) {
+    if (label && label->text() != text) label->setText(text);
+}
+
+void setVisibleIfChanged(QWidget* widget, bool visible) {
+    if (widget && widget->isHidden() == visible) widget->setVisible(visible);
+}
+
+} // namespace
 
 AudioTroubleshooterDialog::AudioTroubleshooterDialog(AudioEngine& audio,
                                                      PianoSynthEngine& synth,
@@ -20,7 +45,7 @@ AudioTroubleshooterDialog::AudioTroubleshooterDialog(AudioEngine& audio,
     : QDialog(parent), audio_(audio), synth_(synth), midi_(midi), theme_(theme) {
     setWindowTitle(QStringLiteral("没声音？一键排查"));
     setFixedSize(580, 440);
-    setStyleSheet(buildGlobalStyleSheet(theme_));
+    setAttribute(Qt::WA_OpaquePaintEvent, true);
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(20, 18, 20, 18);
@@ -30,10 +55,11 @@ AudioTroubleshooterDialog::AudioTroubleshooterDialog(AudioEngine& audio,
     hdr->setStyleSheet("font-size: 14px; font-weight: 700;");
     root->addWidget(hdr);
 
+    int cardIdx = 0;
     auto makeRowCard = [&](const QString& titleText, QLabel*& statusLbl, QLabel*& detailLbl,
                            const QString& btnText, QPushButton*& outBtn) {
-        auto* card = new QFrame(this);
-        card->setProperty("card", true);
+        auto* card = new ChromeFrame(ChromeRole::Readout, this);
+        statusCards_[cardIdx++] = card;
         auto* cl = new QHBoxLayout(card);
         cl->setContentsMargins(14, 10, 14, 10);
         cl->setSpacing(10);
@@ -91,8 +117,8 @@ AudioTroubleshooterDialog::AudioTroubleshooterDialog(AudioEngine& audio,
     });
 
     // ④ Play test chord card
-    auto* testCard = new QFrame(this);
-    testCard->setProperty("card", true);
+    auto* testCard = new ChromeFrame(ChromeRole::WizardCard, this);
+    testCard_ = testCard;
     auto* tl = new QHBoxLayout(testCard);
     tl->setContentsMargins(14, 10, 14, 10);
     tl->setSpacing(10);
@@ -132,6 +158,10 @@ AudioTroubleshooterDialog::AudioTroubleshooterDialog(AudioEngine& audio,
     foot->addWidget(closeBtn);
     root->addLayout(foot);
 
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this,
+            [this](UiTheme theme, bool) { setTheme(theme); });
+    setTheme(theme_);
+
     timer_ = new QTimer(this);
     timer_->setInterval(200);
     connect(timer_, &QTimer::timeout, this, &AudioTroubleshooterDialog::refreshDiagnostics);
@@ -158,8 +188,6 @@ void AudioTroubleshooterDialog::playTestChord() {
 }
 
 void AudioTroubleshooterDialog::refreshDiagnostics() {
-    const auto pal = getPalette(theme_);
-
     // Check live pressed MIDI keys
     std::array<KeyVisualState, 128> keys{};
     bool dummySus = false;
@@ -176,52 +204,66 @@ void AudioTroubleshooterDialog::refreshDiagnostics() {
 
     // 1. MIDI
     if (midi_.isConnected()) {
-        midiStatusLbl_->setText(QStringLiteral("● 已连接：%1").arg(QString::fromStdWString(midi_.currentDeviceName())));
-        midiStatusLbl_->setStyleSheet(QString("font-size: 13px; font-weight: 700; color: %1;").arg(pal.statusOnline.name()));
-        midiDetailLbl_->setText(lastNoteName_.isEmpty()
+        setLabelText(midiStatusLbl_, QStringLiteral("● 已连接：%1").arg(QString::fromStdWString(midi_.currentDeviceName())));
+        setLabelTone(midiStatusLbl_, "ok");
+        setLabelText(midiDetailLbl_, lastNoteName_.isEmpty()
             ? QStringLiteral("钢琴已识别，现在按任意琴键即可在这里看到按键反馈")
             : QStringLiteral("✓ 已收到实时琴键信号（最近按下：%1）").arg(lastNoteName_));
     } else {
-        midiStatusLbl_->setText(QStringLiteral("● 未检测到实体钢琴"));
-        midiStatusLbl_->setStyleSheet(QString("font-size: 13px; font-weight: 700; color: %1;").arg(pal.accentBrass.name()));
-        midiDetailLbl_->setText(QStringLiteral("请确认线插在电钢「USB TO HOST」口且已开机；若只想先用电脑试玩，可忽略此项。"));
+        setLabelText(midiStatusLbl_, QStringLiteral("● 未检测到实体钢琴"));
+        setLabelTone(midiStatusLbl_, "muted");
+        setLabelText(midiDetailLbl_, QStringLiteral("请确认线插在电钢「USB TO HOST」口且已开机；若只想先用电脑试玩，可忽略此项。"));
     }
 
     // 2. Audio output channel & exclusive conflict
     if (audio_.isRunning()) {
-        audioStatusLbl_->setText(QStringLiteral("● 发声通道正常"));
-        audioStatusLbl_->setStyleSheet(QString("font-size: 13px; font-weight: 700; color: %1;").arg(pal.statusOnline.name()));
+        setLabelText(audioStatusLbl_, QStringLiteral("● 发声通道正常"));
+        setLabelTone(audioStatusLbl_, "ok");
         QString dev = QString::fromStdWString(audio_.currentDeviceName());
-        audioDetailLbl_->setText(QStringLiteral("当前输出：%1（若你戴着蓝牙/有线耳机却听不到，可在高级设置切换耳机）").arg(dev));
-        fixDriverBtn_->setVisible(audio_.currentMode() != AudioDriverMode::WasapiShared);
+        setLabelText(audioDetailLbl_, QStringLiteral("当前输出：%1（若你戴着蓝牙/有线耳机却听不到，可在高级设置切换耳机）").arg(dev));
+        setVisibleIfChanged(fixDriverBtn_, audio_.currentMode() != AudioDriverMode::WasapiShared);
     } else {
-        audioStatusLbl_->setText(QStringLiteral("● 声音通道未启动或被其他软件占用"));
-        audioStatusLbl_->setStyleSheet(QString("font-size: 13px; font-weight: 700; color: %1;").arg(pal.statusRecord.name()));
-        audioDetailLbl_->setText(QStringLiteral("可能因浏览器/音乐软件占用了音频独占通道，点右侧按钮即可一键恢复。"));
-        fixDriverBtn_->setVisible(true);
+        setLabelText(audioStatusLbl_, QStringLiteral("● 声音通道未启动或被其他软件占用"));
+        setLabelTone(audioStatusLbl_, "danger");
+        setLabelText(audioDetailLbl_, QStringLiteral("可能因浏览器/音乐软件占用了音频独占通道，点右侧按钮即可一键恢复。"));
+        setVisibleIfChanged(fixDriverBtn_, true);
     }
 
     // 3. Volume & silent mode check
     const bool isSilentDirect = (audio_.soundSourceMode() == SoundSourceMode::PianoDirectMonitor);
     const int volPct = static_cast<int>(std::round(synth_.masterVolume() * 100.0f));
     if (isSilentDirect) {
-        volStatusLbl_->setText(QStringLiteral("● 当前为「耳机插电钢」静默模式"));
-        volStatusLbl_->setStyleSheet(QString("font-size: 13px; font-weight: 700; color: %1;").arg(pal.accentBrass.name()));
-        volDetailLbl_->setText(QStringLiteral("此模式下电脑主动静音防止重音；如果你的耳机实际插在电脑上，点右侧一键切回本地发声。"));
-        fixVolBtn_->setText(QStringLiteral("切回电脑发声"));
-        fixVolBtn_->setVisible(true);
+        setLabelText(volStatusLbl_, QStringLiteral("● 当前为「耳机插电钢」静默模式"));
+        setLabelTone(volStatusLbl_, "muted");
+        setLabelText(volDetailLbl_, QStringLiteral("此模式下电脑主动静音防止重音；如果你的耳机实际插在电脑上，点右侧一键切回本地发声。"));
+        if (fixVolBtn_->text() != QStringLiteral("切回电脑发声")) fixVolBtn_->setText(QStringLiteral("切回电脑发声"));
+        setVisibleIfChanged(fixVolBtn_, true);
     } else if (volPct < 15) {
-        volStatusLbl_->setText(QStringLiteral("● 软件内音量过低（%1%）").arg(volPct));
-        volStatusLbl_->setStyleSheet(QString("font-size: 13px; font-weight: 700; color: %1;").arg(pal.statusRecord.name()));
-        volDetailLbl_->setText(QStringLiteral("点击右侧按钮一键恢复至 85% 舒适音量。"));
-        fixVolBtn_->setText(QStringLiteral("恢复音量"));
-        fixVolBtn_->setVisible(true);
+        setLabelText(volStatusLbl_, QStringLiteral("● 软件内音量过低（%1%）").arg(volPct));
+        setLabelTone(volStatusLbl_, "danger");
+        setLabelText(volDetailLbl_, QStringLiteral("点击右侧按钮一键恢复至 85% 舒适音量。"));
+        if (fixVolBtn_->text() != QStringLiteral("恢复音量")) fixVolBtn_->setText(QStringLiteral("恢复音量"));
+        setVisibleIfChanged(fixVolBtn_, true);
     } else {
-        volStatusLbl_->setText(QStringLiteral("● 电脑发声已开启 · 音量 %1%").arg(volPct));
-        volStatusLbl_->setStyleSheet(QString("font-size: 13px; font-weight: 700; color: %1;").arg(pal.statusOnline.name()));
-        volDetailLbl_->setText(QStringLiteral("软件发声配置正常。"));
-        fixVolBtn_->setVisible(false);
+        setLabelText(volStatusLbl_, QStringLiteral("● 电脑发声已开启 · 音量 %1%").arg(volPct));
+        setLabelTone(volStatusLbl_, "ok");
+        setLabelText(volDetailLbl_, QStringLiteral("软件发声配置正常。"));
+        setVisibleIfChanged(fixVolBtn_, false);
     }
+}
+
+void AudioTroubleshooterDialog::setTheme(UiTheme theme) {
+    theme_ = theme;
+    for (ChromeFrame* card : statusCards_) {
+        if (card) card->setTheme(theme);
+    }
+    if (testCard_) testCard_->setTheme(theme);
+    update();
+}
+
+void AudioTroubleshooterDialog::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    chrome::paintBackdrop(p, QRectF(rect()), themeSpec(theme_));
 }
 
 } // namespace piano::qtui
