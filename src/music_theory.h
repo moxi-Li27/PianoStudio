@@ -52,6 +52,10 @@ public:
     // Middle C (C4) = 28
     static int getDiatonicStep(int midiNote, bool preferFlats = false);
     static int getAccidental(int midiNote, bool preferFlats = false); // 0=none, +1=sharp, -1=flat
+
+    // Transpose key signature fifths (-7..+7) by semitones (-12..+12) along Circle of Fifths
+    static int transposedKeyFifths(int origFifths, int semitones);
+    static std::wstring keySignatureName(int fifths);
 };
 
 } // namespace piano

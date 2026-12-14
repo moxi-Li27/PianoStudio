@@ -122,4 +122,32 @@ bool SongLibrary::loadExternalScore(const std::wstring& filePath, SongData& outS
     return loadExternalMidi(filePath, outSong, outError);
 }
 
+SongData applyTrackHandReassignment(const SongData& source,
+                                    const std::vector<TrackHandAssignment>& rules,
+                                    bool swapHands) {
+    SongData out = source;
+    out.notes.clear();
+    out.notes.reserve(source.notes.size());
+
+    for (const auto& orig : source.notes) {
+        TrackHandAssignment rule = TrackHandAssignment::Auto;
+        if (orig.trackIndex >= 0 && orig.trackIndex < static_cast<int>(rules.size())) {
+            rule = rules[orig.trackIndex];
+        }
+        if (rule == TrackHandAssignment::Mute) continue;
+
+        SongNote n = orig;
+        if (rule == TrackHandAssignment::RightHand) {
+            n.hand = 0;
+        } else if (rule == TrackHandAssignment::LeftHand) {
+            n.hand = 1;
+        }
+        if (swapHands) {
+            n.hand = (n.hand == 0) ? 1 : 0;
+        }
+        out.notes.push_back(n);
+    }
+    return out;
+}
+
 } // namespace piano

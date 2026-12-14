@@ -250,4 +250,50 @@ bool MusicTheory::isNoteInScale(int midiNote, int scaleIndex) {
     return presets[scaleIndex].pitchClasses[pc];
 }
 
+int MusicTheory::transposedKeyFifths(int origFifths, int semitones) {
+    int clampedOrig = std::clamp(origFifths, -7, 7);
+    if (semitones == 0) return clampedOrig;
+    int origRootPc = ((clampedOrig * 7) % 12 + 12) % 12;
+    int newRootPc = ((origRootPc + semitones) % 12 + 12) % 12;
+    // Canonical Circle-of-Fifths mapping minimizing accidentals ([-6..+6])
+    static constexpr int kPcToFifths[12] = {
+        0,  // C
+       -5,  // Db
+        2,  // D
+       -3,  // Eb
+        4,  // E
+       -1,  // F
+        6,  // F# (or Gb if flat-oriented)
+        1,  // G
+       -4,  // Ab
+        3,  // A
+       -2,  // Bb
+        5   // B
+    };
+    if (newRootPc == 6 && clampedOrig < 0) return -6; // Gb major when coming from flat key
+    return kPcToFifths[newRootPc];
+}
+
+std::wstring MusicTheory::keySignatureName(int fifths) {
+    int f = std::clamp(fifths, -7, 7);
+    switch (f) {
+        case -7: return L"Cb 大调 (7降)";
+        case -6: return L"Gb 大调 (6降)";
+        case -5: return L"Db 大调 (5降)";
+        case -4: return L"Ab 大调 (4降)";
+        case -3: return L"Eb 大调 (3降)";
+        case -2: return L"Bb 大调 (2降)";
+        case -1: return L"F 大调 (1降)";
+        case  0: return L"C 大调";
+        case  1: return L"G 大调 (1升)";
+        case  2: return L"D 大调 (2升)";
+        case  3: return L"A 大调 (3升)";
+        case  4: return L"E 大调 (4升)";
+        case  5: return L"B 大调 (5升)";
+        case  6: return L"F# 大调 (6升)";
+        case  7: return L"C# 大调 (7升)";
+        default: return L"C 大调";
+    }
+}
+
 } // namespace piano

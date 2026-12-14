@@ -1,5 +1,6 @@
 #pragma once
 
+#include "music_theory.h"
 #include "song_library.h"
 
 #include <set>
@@ -20,6 +21,13 @@ struct RuntimeNoteState {
     bool hit = false;
     bool autoOn = false;
     bool autoOff = false;
+};
+
+struct NoteTimingSample {
+    int measureIdx = 0;
+    int midiNote = 60;
+    double timingOffsetMs = 0.0; // negative = early (抢拍), positive = late (拖拍)
+    bool hit = true;
 };
 
 struct PracticeTickResult {
@@ -70,6 +78,9 @@ public:
     void setAdaptiveTempoEnabled(bool enabled);
     void setSpeedPercent(int pct);
     void setTransposeSemitones(int semitones);
+    void setRightHandGain(float gain);
+    void setLeftHandGain(float gain);
+    void setAccompanimentGain(float gain);
 
     // A-B Loop
     int setLoopPointA(); // returns 1-based measure index
@@ -83,6 +94,7 @@ public:
 
     // Helpers
     int transposedNote(int rawMidi) const;
+    int effectiveKeyFifths() const { return MusicTheory::transposedKeyFifths(song_.keyFifths, transposeSemitones_); }
     double barBeats() const;
     bool isHandPracticed(int hand) const;
     bool isHandAutoPlayed(int hand) const;
@@ -98,6 +110,10 @@ public:
     const std::vector<RuntimeNoteState>& noteStates() const { return noteStates_; }
     const std::vector<bool>& repeatTaken() const { return repeatTaken_; }
     const std::vector<int>& measureMistakes() const { return measureMistakes_; }
+    const std::vector<NoteTimingSample>& timingSamples() const { return timingSamples_; }
+    float rightHandGain() const { return rightHandGain_; }
+    float leftHandGain() const { return leftHandGain_; }
+    float accompanimentGain() const { return accompanimentGain_; }
     PracticeHandMode handMode() const { return handMode_; }
     bool isPlaying() const { return playing_; }
     bool isFinished() const { return finished_; }
@@ -126,6 +142,11 @@ private:
     std::vector<RuntimeNoteState> noteStates_;
     std::vector<bool> repeatTaken_;
     std::vector<int> measureMistakes_;
+    std::vector<NoteTimingSample> timingSamples_;
+
+    float rightHandGain_ = 1.0f;
+    float leftHandGain_ = 1.0f;
+    float accompanimentGain_ = 1.0f;
 
     PracticeHandMode handMode_ = PracticeHandMode::BothHands;
     bool playing_ = false;

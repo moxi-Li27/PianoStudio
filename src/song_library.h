@@ -14,6 +14,7 @@ struct SongNote {
     double durationBeat = 1.0;
     int hand = 0;            // 0 = Right (Treble), 1 = Left (Bass)
     int finger = 0;          // 0 = none, 1..5 suggested fingering
+    int trackIndex = 0;      // 0-based source track / staff index for manual hand reassignment
 };
 
 struct RepeatSection {
@@ -26,6 +27,23 @@ struct RepeatSection {
 struct DynamicMark {
     double beat = 0.0;      // 0-based quarter-note beat
     std::wstring text;      // e.g. L"pp", L"p", L"mp", L"mf", L"f", L"ff"
+};
+
+struct SongLyric {
+    double beat = 0.0;
+    std::wstring text;
+};
+
+struct SongSection {
+    int measureIdx = 0;
+    std::wstring label;
+};
+
+enum class TrackHandAssignment {
+    Auto = 0,      // 保持原谱默认分配
+    RightHand = 1, // 强制归入右手
+    LeftHand = 2,  // 强制归入左手
+    Mute = 3       // 静音/排除该音轨
 };
 
 struct SongData {
@@ -44,7 +62,15 @@ struct SongData {
     std::vector<SongNote> notes;
     std::vector<RepeatSection> repeats;
     std::vector<DynamicMark> dynamics;
+    std::vector<SongLyric> lyrics;
+    std::vector<SongSection> sections;
+    std::vector<std::wstring> trackNames;
 };
+
+// Pure non-mutating track-to-hand reassignment (with optional global Left/Right swap)
+SongData applyTrackHandReassignment(const SongData& source,
+                                    const std::vector<TrackHandAssignment>& rules,
+                                    bool swapHands = false);
 
 struct LessonProgress {
     int stars = 0;           // 0..3

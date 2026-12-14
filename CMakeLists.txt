@@ -52,6 +52,12 @@ add_library(piano_core STATIC
     src/builtin_curriculum.cpp
     src/practice_engine.h
     src/practice_engine.cpp
+    src/practice_analytics.h
+    src/practice_analytics.cpp
+    src/practice_bookmarks.h
+    src/practice_bookmarks.cpp
+    src/sight_reading_mastery.h
+    src/sight_reading_mastery.cpp
 )
 
 target_include_directories(piano_core PUBLIC

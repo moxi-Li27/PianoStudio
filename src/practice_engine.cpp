@@ -107,6 +107,7 @@ std::vector<int> PracticeEngine::restart(double defaultStartBeat) {
     double bb = barBeats();
     int totalBars = std::max(1, static_cast<int>(std::ceil(song_.totalBeats / std::max(0.5, bb))));
     measureMistakes_.assign(totalBars, 0);
+    timingSamples_.clear();
     repeatTaken_.assign(song_.repeats.size(), false);
 
     currentBeat_ = (loopA_ >= 0.0) ? loopA_ : defaultStartBeat;
@@ -167,6 +168,18 @@ void PracticeEngine::setSpeedPercent(int pct) {
 
 void PracticeEngine::setTransposeSemitones(int semitones) {
     transposeSemitones_ = std::clamp(semitones, -12, 12);
+}
+
+void PracticeEngine::setRightHandGain(float gain) {
+    rightHandGain_ = std::clamp(gain, 0.0f, 1.5f);
+}
+
+void PracticeEngine::setLeftHandGain(float gain) {
+    leftHandGain_ = std::clamp(gain, 0.0f, 1.5f);
+}
+
+void PracticeEngine::setAccompanimentGain(float gain) {
+    accompanimentGain_ = std::clamp(gain, 0.0f, 1.5f);
 }
 
 int PracticeEngine::setLoopPointA() {
@@ -315,6 +328,11 @@ PracticeTickResult PracticeEngine::tick(const std::vector<int>& newlyPressedMidi
                     hitCount_++;
                     loopPassHits_++;
                     res.hitBursts.push_back({ pressedMidi, n.hand == 1 });
+                    {
+                        int nBar = std::max(0, static_cast<int>(std::floor((n.startBeat + 1e-4) / bb)));
+                        double offsetMs = (currentBeat_ - n.startBeat) * (60000.0 / effBpm);
+                        timingSamples_.push_back({ nBar, pressedMidi, offsetMs, true });
+                    }
 
                     if (adaptiveTempoEnabled_) {
                         if (lastAdaptiveHitBeat_ >= 0.0) {
@@ -361,6 +379,9 @@ PracticeTickResult PracticeEngine::tick(const std::vector<int>& newlyPressedMidi
                         hitCount_++;
                         loopPassHits_++;
                         res.hitBursts.push_back({ pressedMidi, song_.notes[idx].hand == 1 });
+                        int nBar = std::max(0, static_cast<int>(std::floor((song_.notes[idx].startBeat + 1e-4) / bb)));
+                        double offsetMs = (currentBeat_ - song_.notes[idx].startBeat) * (60000.0 / effBpm);
+                        timingSamples_.push_back({ nBar, pressedMidi, offsetMs, true });
                         matched = true;
                         break;
                     }
@@ -394,6 +415,11 @@ PracticeTickResult PracticeEngine::tick(const std::vector<int>& newlyPressedMidi
                     hitCount_++;
                     loopPassHits_++;
                     res.hitBursts.push_back({ pressedMidi, n.hand == 1 });
+                    {
+                        int nBar = std::max(0, static_cast<int>(std::floor((n.startBeat + 1e-4) / bb)));
+                        double offsetMs = (currentBeat_ - n.startBeat) * (60000.0 / effBpm);
+                        timingSamples_.push_back({ nBar, pressedMidi, offsetMs, true });
+                    }
 
                     if (adaptiveTempoEnabled_) {
                         if (lastAdaptiveHitBeat_ >= 0.0) {
@@ -410,6 +436,10 @@ PracticeTickResult PracticeEngine::tick(const std::vector<int>& newlyPressedMidi
                     }
 
                     int diffMs = static_cast<int>(std::round(diffBeat * (60000.0 / effBpm)));
+                    {
+                        int nBar = std::max(0, static_cast<int>(std::floor((n.startBeat + 1e-4) / bb)));
+                        timingSamples_.push_back({ nBar, pressedMidi, static_cast<double>(diffMs), true });
+                    }
                     res.timingUpdated = true;
                     if (std::abs(diffMs) <= 45) {
                         res.timingText = L"节奏精准 ✓";
@@ -502,8 +532,13 @@ PracticeTickResult PracticeEngine::tick(const std::vector<int>& newlyPressedMidi
         int playedMidi = transposedNote(n.midiNote);
         if (!st.autoOn && currentBeat_ >= n.startBeat) {
             st.autoOn = true;
-            activeAutoNotes_.insert(playedMidi);
-            res.autoNoteOns.push_back({ playedMidi, n.velocity });
+            float handGain = (n.hand == 0) ? rightHandGain_ : leftHandGain_;
+            float effGain = handGain * accompanimentGain_;
+            if (effGain > 0.01f) {
+                int scaledVel = std::clamp(static_cast<int>(std::round(n.velocity * effGain)), 1, 127);
+                activeAutoNotes_.insert(playedMidi);
+                res.autoNoteOns.push_back({ playedMidi, scaledVel });
+            }
         }
         if (st.autoOn && !st.autoOff && currentBeat_ >= n.startBeat + n.durationBeat) {
             st.autoOff = true;

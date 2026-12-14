@@ -80,6 +80,8 @@ bool SongLibrary::loadExternalMidi(const std::wstring& filePath, SongData& outSo
     };
     std::vector<RawNote> allNotes;
     std::vector<std::string> trackNames(numTracks);
+    std::vector<std::pair<double, std::string>> rawLyrics;
+    std::vector<std::pair<double, std::string>> rawMarkers;
 
     for (uint16_t trk = 0; trk < numTracks && pos + 8 <= data.size(); ++trk) {
         if (std::memcmp(data.data() + pos, "MTrk", 4) != 0) break;
@@ -131,6 +133,14 @@ bool SongLibrary::loadExternalMidi(const std::wstring& filePath, SongData& outSo
                     detectedFifths = std::clamp<int>(static_cast<int8_t>(data[p]), -7, 7);
                 } else if (metaType == 0x03 && mLen > 0) {
                     trackNames[trk] = std::string(reinterpret_cast<const char*>(data.data() + p), mLen);
+                } else if (metaType == 0x05 && mLen > 0) {
+                    std::string txt(reinterpret_cast<const char*>(data.data() + p), mLen);
+                    while (!txt.empty() && (txt.back() == '\r' || txt.back() == '\n' || txt.back() == ' ')) txt.pop_back();
+                    if (!txt.empty()) rawLyrics.push_back({ absTicks / ticksPerBeat, txt });
+                } else if (metaType == 0x06 && mLen > 0) {
+                    std::string txt(reinterpret_cast<const char*>(data.data() + p), mLen);
+                    while (!txt.empty() && (txt.back() == '\r' || txt.back() == '\n' || txt.back() == ' ')) txt.pop_back();
+                    if (!txt.empty()) rawMarkers.push_back({ absTicks / ticksPerBeat, txt });
                 }
                 p += mLen;
             } else if (status == 0xF0 || status == 0xF7) {
@@ -226,6 +236,17 @@ bool SongLibrary::loadExternalMidi(const std::wstring& filePath, SongData& outSo
     outSong.isExternalMidi = true;
     outSong.filePath = filePath;
 
+    // Compact active track indices to 0..K-1 and preserve readable track names
+    std::map<int, int> compactTrackIdx;
+    int nextTrackId = 0;
+    for (const auto& [trk, sum] : trackPitchSum) {
+        compactTrackIdx[trk] = nextTrackId++;
+        std::wstring tName = trackNames[trk].empty()
+            ? (L"音轨 " + std::to_wstring(nextTrackId))
+            : utf8ToWide(trackNames[trk]);
+        outSong.trackNames.push_back(tName);
+    }
+
     double maxEnd = 4.0;
     for (const auto& rn : allNotes) {
         if (rn.midi < 21 || rn.midi > 108) continue;
@@ -237,8 +258,17 @@ bool SongLibrary::loadExternalMidi(const std::wstring& filePath, SongData& outSo
         int th = trackHand[rn.trackIdx];
         sn.hand = (th >= 0) ? th : ((rn.midi < 60) ? 1 : 0);
         sn.finger = 0;
+        sn.trackIndex = compactTrackIdx[rn.trackIdx];
         outSong.notes.push_back(sn);
         maxEnd = std::max(maxEnd, sn.startBeat + sn.durationBeat);
+    }
+    double barBeatsNominal = static_cast<double>(detectedBpb) * (4.0 / std::max(1, detectedUnit));
+    for (const auto& [b, txt] : rawLyrics) {
+        outSong.lyrics.push_back({ std::max(0.0, b - shiftBeat), utf8ToWide(txt) });
+    }
+    for (const auto& [b, txt] : rawMarkers) {
+        int mIdx = std::max(0, static_cast<int>(std::floor(std::max(0.0, b - shiftBeat) / std::max(0.5, barBeatsNominal))));
+        outSong.sections.push_back({ mIdx, utf8ToWide(txt) });
     }
     outSong.totalBeats = maxEnd;
     finalizeSong(outSong);
