@@ -31,14 +31,23 @@ add_library(piano_core STATIC
     src/music_theory.cpp
     src/midi_input.h
     src/midi_input.cpp
+    src/sf2_loader.h
+    src/sf2_loader.cpp
     src/synth_engine.h
     src/synth_engine.cpp
+    src/audio_wasapi_utils.h
     src/audio_engine.h
     src/audio_engine.cpp
+    src/audio_wasapi.cpp
+    src/audio_asio.cpp
     src/recorder.h
     src/recorder.cpp
+    src/song_utils.h
     src/song_library.h
     src/song_library.cpp
+    src/midi_parser.cpp
+    src/musicxml_parser.cpp
+    src/builtin_curriculum.cpp
 )
 
 target_include_directories(piano_core PUBLIC
