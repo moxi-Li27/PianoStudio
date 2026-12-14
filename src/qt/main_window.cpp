@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "hardware_settings_dialog.h"
 #include "overlay_drawer.h"
 #include "practice_settings_popover.h"
 #include "song_library_drawer.h"
@@ -516,21 +517,53 @@ QWidget* PianoMainWindow::buildTopHeaderBar() {
 
 QWidget* PianoMainWindow::buildKeyboardHandleBar() {
     auto* strip = new QWidget(this);
-    strip->setFixedHeight(20);
+    strip->setFixedHeight(22);
     auto* lay = new QHBoxLayout(strip);
-    lay->setContentsMargins(0, 1, 0, 0);
-    lay->setSpacing(0);
+    lay->setContentsMargins(8, 1, 8, 0);
+    lay->setSpacing(6);
+
+    kbOctDownBtn_ = new QPushButton(QStringLiteral("◀ −八度"), strip);
+    kbOctDownBtn_->setProperty("seg", true);
+    kbOctDownBtn_->setFixedHeight(19);
+    kbOctDownBtn_->setFocusPolicy(Qt::NoFocus);
+    kbOctDownBtn_->setCursor(Qt::PointingHandCursor);
+    connect(kbOctDownBtn_, &QPushButton::clicked, this, [this]() {
+        applyKeyboardRange(keyboardKeyCount_, keyboardOctaveOffset_ - 1, true);
+        saveUserSettings();
+    });
+
+    kbRangeLbl_ = new QLabel(QStringLiteral("88键 (A0–C8)"), strip);
+    kbRangeLbl_->setProperty("muted", true);
+    kbRangeLbl_->setStyleSheet("font-size:11px;");
+
+    kbOctUpBtn_ = new QPushButton(QStringLiteral("+八度 ▶"), strip);
+    kbOctUpBtn_->setProperty("seg", true);
+    kbOctUpBtn_->setFixedHeight(19);
+    kbOctUpBtn_->setFocusPolicy(Qt::NoFocus);
+    kbOctUpBtn_->setCursor(Qt::PointingHandCursor);
+    connect(kbOctUpBtn_, &QPushButton::clicked, this, [this]() {
+        applyKeyboardRange(keyboardKeyCount_, keyboardOctaveOffset_ + 1, true);
+        saveUserSettings();
+    });
+
     lay->addStretch(1);
+    lay->addWidget(kbOctDownBtn_);
+    lay->addWidget(kbRangeLbl_);
+    lay->addWidget(kbOctUpBtn_);
 
     keyboardHandleBtn_ = new QPushButton(QStringLiteral("▾ 收起琴键"), strip);
     keyboardHandleBtn_->setObjectName("KeyboardHandleBtn");
     keyboardHandleBtn_->setFixedHeight(19);
     keyboardHandleBtn_->setFocusPolicy(Qt::NoFocus);
     keyboardHandleBtn_->setCursor(Qt::PointingHandCursor);
-    keyboardHandleBtn_->setToolTip(QStringLiteral("一键收起或展开底部 88 键琴键，获得更大乐谱视野"));
+    keyboardHandleBtn_->setToolTip(QStringLiteral("一键收起或展开底部琴键，获得更大乐谱视野"));
     connect(keyboardHandleBtn_, &QPushButton::clicked, this, &PianoMainWindow::toggleKeyboardVisible);
     lay->addWidget(keyboardHandleBtn_);
     lay->addStretch(1);
+
+    kbOctDownBtn_->setVisible(false);
+    kbRangeLbl_->setVisible(false);
+    kbOctUpBtn_->setVisible(false);
     return strip;
 }
 
@@ -810,6 +843,35 @@ void PianoMainWindow::toggleKeyboardVisible() {
     }
 }
 
+void PianoMainWindow::applyKeyboardRange(int keyCount, int octaveOffset, bool announce) {
+    PianoKeyboardWidget::setGlobalKeyRange(keyCount, octaveOffset);
+    keyboardKeyCount_ = PianoKeyboardWidget::globalKeyCount();
+    keyboardOctaveOffset_ = PianoKeyboardWidget::globalOctaveOffset();
+    if (pianoWidget_) {
+        pianoWidget_->setKeyRange(keyboardKeyCount_, keyboardOctaveOffset_);
+    }
+    bool showOctCtrls = (keyboardKeyCount_ < 88);
+    if (kbOctDownBtn_) kbOctDownBtn_->setVisible(showOctCtrls);
+    if (kbRangeLbl_) {
+        kbRangeLbl_->setVisible(showOctCtrls);
+        NoteInfo lo = MusicTheory::getNoteInfo(PianoKeyboardWidget::visibleMinMidi());
+        NoteInfo hi = MusicTheory::getNoteInfo(PianoKeyboardWidget::visibleMaxMidi());
+        kbRangeLbl_->setText(QStringLiteral("%1键 · %2–%3")
+                                 .arg(keyboardKeyCount_)
+                                 .arg(QString::fromStdWString(lo.nameSharp))
+                                 .arg(QString::fromStdWString(hi.nameSharp)));
+    }
+    if (kbOctUpBtn_) kbOctUpBtn_->setVisible(showOctCtrls);
+    if (announce) {
+        NoteInfo lo = MusicTheory::getNoteInfo(PianoKeyboardWidget::visibleMinMidi());
+        NoteInfo hi = MusicTheory::getNoteInfo(PianoKeyboardWidget::visibleMaxMidi());
+        showNotice(QStringLiteral("琴键视野：%1 键（%2 – %3）")
+                       .arg(keyboardKeyCount_)
+                       .arg(QString::fromStdWString(lo.nameSharp))
+                       .arg(QString::fromStdWString(hi.nameSharp)));
+    }
+}
+
 void PianoMainWindow::selectScaleHelper(int scaleIndex, bool announce) {
     const auto& ps = MusicTheory::getScalePresets();
     if (scaleIndex < 0 || scaleIndex >= static_cast<int>(ps.size())) return;
@@ -929,10 +991,14 @@ void PianoMainWindow::onUiTick() {
     bool sustain = false;
     float lAvg = 0.0f, rAvg = 0.0f;
     midi_.getKeyStates(keys, sustain, lAvg, rAvg);
+    const PedalState pedals = midi_.getPedalState();
 
     auto metro = audio_.getMetronomeState();
     staffWidget_->updateLiveState(keys, metro, dt);
-    pianoWidget_->updateLiveState(keys, dt, sustain);
+    pianoWidget_->updateLiveState(keys, dt, pedals);
+    if (activeHardwareDlg_) {
+        activeHardwareDlg_->updateLivePedals(pedals);
+    }
     if (sightReadingPage_) {
         sightReadingPage_->onKeyStatesUpdated(keys, dt);
     }
@@ -951,6 +1017,10 @@ void PianoMainWindow::onUiTick() {
             anyNewUserKey = true;
             totalNotesPlayed_++;
             if (theoryGuidePage_) theoryGuidePage_->onLiveNoteVelocity(m, keys[m].velocity);
+            if (activeHardwareDlg_) {
+                uint8_t mapped = synth_.velocityCurveProfile().mapVelocity(keys[m].velocity);
+                activeHardwareDlg_->notifyLiveVelocity(keys[m].velocity, mapped);
+            }
         }
         prevTheoryPressed_[m] = isDown;
     }

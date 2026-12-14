@@ -143,6 +143,10 @@ if(PIANOSTUDIO_BUILD_APP)
         src/qt/waterfall_page.cpp
         src/qt/audio_settings_dialog.h
         src/qt/audio_settings_dialog.cpp
+        src/qt/velocity_curve_widget.h
+        src/qt/velocity_curve_widget.cpp
+        src/qt/hardware_settings_dialog.h
+        src/qt/hardware_settings_dialog.cpp
         src/qt/velocity_meter_widget.h
         src/qt/main_window.h
         src/qt/main_window.cpp

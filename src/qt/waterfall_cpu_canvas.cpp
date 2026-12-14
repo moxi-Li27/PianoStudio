@@ -74,8 +74,10 @@ void WaterfallCpuCanvas::mouseReleaseEvent(QMouseEvent*) {
 void WaterfallCpuCanvas::scrubAtX(double x) {
     std::array<PianoKeyboardWidget::KeyColumn, 128> cols{};
     PianoKeyboardWidget::computeKeyColumns(static_cast<float>(width()), cols);
-    double left = cols[21].x;
-    double span = std::max(10.0, static_cast<double>(cols[108].x + cols[108].width - cols[21].x));
+    int minM = PianoKeyboardWidget::visibleMinMidi();
+    int maxM = PianoKeyboardWidget::visibleMaxMidi();
+    double left = cols[minM].x;
+    double span = std::max(10.0, static_cast<double>(cols[maxM].x + cols[maxM].width - cols[minM].x));
     double frac = std::clamp((x - left) / span, 0.0, 1.0);
     emit seekRequested(frac * scene_.song->totalBeats);
 }
@@ -94,8 +96,10 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
 
     std::array<PianoKeyboardWidget::KeyColumn, 128> cols{};
     PianoKeyboardWidget::computeKeyColumns(W, cols);
-    const float bedLeft  = cols[21].x;
-    const float bedRight = cols[108].x + cols[108].width;
+    const int minM = PianoKeyboardWidget::visibleMinMidi();
+    const int maxM = PianoKeyboardWidget::visibleMaxMidi();
+    const float bedLeft  = cols[minM].x;
+    const float bedRight = cols[maxM].x + cols[maxM].width;
     const float bedW     = std::max(100.0f, bedRight - bedLeft);
 
     const float scrubH = 12.0f;
@@ -121,8 +125,9 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
     QColor midCCol = pal.middleC;
     midCCol.setAlphaF(0.32);
 
-    for (int m = 21; m <= 108; ++m) {
+    for (int m = minM; m <= maxM; ++m) {
         const auto& c = cols[m];
+        if (c.width <= 0.0f) continue;
         if (c.isBlack) {
             p.fillRect(QRectF(c.x, stageTop, c.width, stageH), blackLaneCol);
         } else if ((m % 12) == 0) {
@@ -187,7 +192,7 @@ void WaterfallCpuCanvas::paintEvent(QPaintEvent*) {
             const auto& n = song->notes[i];
             int displayMidi = std::clamp(n.midiNote + scene_.transposeSemitones, 21, 108);
             const auto& c = cols[displayMidi];
-            if (c.isBlack != drawBlackPass) continue;
+            if (c.width <= 0.0f || c.isBlack != drawBlackPass) continue;
 
             double noteEnd = n.startBeat + n.durationBeat;
             if (noteEnd < scene_.currentBeat - 0.15 || n.startBeat > scene_.currentBeat + visibleBeats + 0.3) continue;

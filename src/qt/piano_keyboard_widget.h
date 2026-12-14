@@ -1,5 +1,6 @@
 #pragma once
 
+#include "hardware_expression.h"
 #include "midi_input.h"
 #include "music_theory.h"
 #include "theme_tokens.h"
@@ -26,10 +27,16 @@ public:
         bool isBlack = false;
     };
 
+    static void setGlobalKeyRange(int keyCount, int octaveOffset = 0);
+    static int visibleMinMidi();
+    static int visibleMaxMidi();
+    static int globalKeyCount();
+    static int globalOctaveOffset();
     static void computeKeyColumns(float widgetWidth, std::array<KeyColumn, 128>& outCols);
 
     explicit PianoKeyboardWidget(QWidget* parent = nullptr);
 
+    void setKeyRange(int keyCount, int octaveOffset = 0);
     void setTheme(UiTheme theme);
     void setShowNoteLabels(bool show);
     void setShowSolfege(bool show);
@@ -39,6 +46,7 @@ public:
     void setPcKeyMap(bool enabled, int baseMidiNote, PcKeyLayout layout = PcKeyLayout::ThreeRow21);
 
     void updateLiveState(const std::array<KeyVisualState, 128>& keys, float dt, bool sustainPedal = false);
+    void updateLiveState(const std::array<KeyVisualState, 128>& keys, float dt, const PedalState& pedals);
 
 signals:
     void keyPressedByMouse(int midiNote, int velocity);
@@ -86,6 +94,7 @@ private:
     std::array<bool, 128> hintNotes_{};
     float hintPulsePhase_ = 0.0f;
     bool sustainPedal_ = false;
+    PedalState pedalState_{};
 
     std::array<KeyAnim, 128> anims_{};
     std::vector<KeyGeom> geoms_;

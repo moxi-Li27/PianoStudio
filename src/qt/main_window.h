@@ -13,6 +13,7 @@
 #include "waterfall_page.h"
 
 #include <QMainWindow>
+#include <QPointer>
 #include <array>
 #include <cstdint>
 #include <map>
@@ -28,6 +29,7 @@ class QTimer;
 namespace piano::qtui {
 
 class OverlayDrawer;
+class HardwareSettingsDialog;
 class PracticeSettingsPopover;
 class SongLibraryDrawer;
 class ToastBanner;
@@ -85,6 +87,8 @@ private:
     void reviewCurrentRecording();
     void playSavedRecordingFile(const QString& midiPath);
     void openAudioSettings();
+    void openHardwareSettings();
+    void applyKeyboardRange(int keyCount, int octaveOffset, bool announce = false);
     void openSoundFontDialog();
     void autoLoadSoundFont();
     void loadSoundFontFile(const QString& path);
@@ -122,6 +126,8 @@ private:
     bool waterfallGpuEnabled_ = true;
     bool wizardCompleted_ = false;
     bool keyboardVisible_ = true;
+    int keyboardKeyCount_ = 88;
+    int keyboardOctaveOffset_ = 0;
     bool pcKeyPlayEnabled_ = false;
     PcKeyLayout pcKeyLayout_ = PcKeyLayout::ThreeRow21;
     int pcKeyBaseMidi_ = 48;
@@ -154,8 +160,12 @@ private:
     QPushButton* fullscreenBtn_ = nullptr;
     QPushButton* settingsGearBtn_ = nullptr;
 
-    // Bottom keyboard collapse handle
+    // Bottom keyboard collapse handle + adaptive octave shift controls
     QPushButton* keyboardHandleBtn_ = nullptr;
+    QPushButton* kbOctDownBtn_ = nullptr;
+    QLabel* kbRangeLbl_ = nullptr;
+    QPushButton* kbOctUpBtn_ = nullptr;
+    QPointer<HardwareSettingsDialog> activeHardwareDlg_;
 
     // Main stage & overlay components
     QStackedWidget* stageStack_ = nullptr;

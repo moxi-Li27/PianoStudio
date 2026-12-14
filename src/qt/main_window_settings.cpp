@@ -48,6 +48,8 @@ void PianoMainWindow::saveUserSettings() {
     s.setValue("selectedScaleIndex", selectedScaleIndex_);
     s.setValue("pcKeyBaseMidi", pcKeyBaseMidi_);
     s.setValue("pcKeyLayout", static_cast<int>(pcKeyLayout_));
+    s.setValue("keyboardKeyCount", keyboardKeyCount_);
+    s.setValue("keyboardOctaveOffset", keyboardOctaveOffset_);
     s.endGroup();
 
     s.beginGroup("Wizard");
@@ -76,6 +78,12 @@ void PianoMainWindow::saveUserSettings() {
     s.setValue("masterVolume", static_cast<double>(synth_.masterVolume()));
     s.setValue("reverb", static_cast<double>(synth_.reverbAmount()));
     s.setValue("velocityCurve", static_cast<int>(synth_.velocityCurve()));
+    const auto vp = synth_.velocityCurveProfile();
+    s.setValue("velocityPreset", static_cast<int>(vp.preset));
+    s.setValue("velocityP1x", static_cast<double>(vp.p1x));
+    s.setValue("velocityP1y", static_cast<double>(vp.p1y));
+    s.setValue("velocityP2x", static_cast<double>(vp.p2x));
+    s.setValue("velocityP2y", static_cast<double>(vp.p2y));
     s.setValue("transpose", synth_.transpose());
     s.endGroup();
 
@@ -162,6 +170,9 @@ void PianoMainWindow::loadUserSettings() {
     pcKeyBaseMidi_ = std::clamp(s.value("pcKeyBaseMidi", 48).toInt(), 24, 72);
     pcKeyLayout_ = static_cast<PcKeyLayout>(std::clamp(s.value("pcKeyLayout", 0).toInt(), 0, 2));
     if (pianoWidget_) pianoWidget_->setPcKeyMap(pcKeyPlayEnabled_, pcKeyBaseMidi_, pcKeyLayout_);
+    int savedKeyCount = s.value("keyboardKeyCount", 88).toInt();
+    int savedOctOff = s.value("keyboardOctaveOffset", 0).toInt();
+    applyKeyboardRange(savedKeyCount, savedOctOff, false);
     s.endGroup();
 
     s.beginGroup("Wizard");
@@ -180,6 +191,18 @@ void PianoMainWindow::loadUserSettings() {
     synth_.setMasterVolume(static_cast<float>(s.value("masterVolume", 0.90).toDouble()));
     synth_.setReverbAmount(static_cast<float>(s.value("reverb", 0.25).toDouble()));
     synth_.setVelocityCurve(static_cast<VelocityCurve>(std::clamp(s.value("velocityCurve", 1).toInt(), 0, 2)));
+    if (s.contains("velocityPreset")) {
+        VelocityCurveProfile vp = VelocityCurveProfile::fromPreset(
+            static_cast<VelocityPreset>(std::clamp(s.value("velocityPreset", 1).toInt(), 0, 4)));
+        if (vp.preset == VelocityPreset::Custom) {
+            vp.p1x = static_cast<float>(s.value("velocityP1x", 0.33).toDouble());
+            vp.p1y = static_cast<float>(s.value("velocityP1y", 0.31).toDouble());
+            vp.p2x = static_cast<float>(s.value("velocityP2x", 0.67).toDouble());
+            vp.p2y = static_cast<float>(s.value("velocityP2y", 0.66).toDouble());
+            vp.clampControlPoints();
+        }
+        synth_.setVelocityCurveProfile(vp);
+    }
     synth_.setTranspose(std::clamp(s.value("transpose", 0).toInt(), -12, 12));
     synth_.setBuiltinTimbre(static_cast<BuiltinTimbre>(std::clamp(s.value("builtinTimbre", 0).toInt(), 0, 2)));
     QString savedBank = s.value("soundBankPath", "").toString();

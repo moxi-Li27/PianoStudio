@@ -10,6 +10,39 @@ namespace piano::qtui {
 
 namespace {
 
+int gKeyCount = 88;
+int gOctaveOffset = 0;
+int gVisibleMinMidi = 21;
+int gVisibleMaxMidi = 108;
+
+void recomputeVisibleRange() {
+    int baseMin = 21, baseMax = 108;
+    int maxOctShift = 0, minOctShift = 0;
+    switch (gKeyCount) {
+        case 25: baseMin = 48; baseMax = 72;  minOctShift = -2; maxOctShift = 3; break; // C3..C5
+        case 37: baseMin = 48; baseMax = 84;  minOctShift = -2; maxOctShift = 2; break; // C3..C6
+        case 49: baseMin = 36; baseMax = 84;  minOctShift = -1; maxOctShift = 2; break; // C2..C6
+        case 61: baseMin = 36; baseMax = 96;  minOctShift = -1; maxOctShift = 1; break; // C2..C7
+        case 73: baseMin = 28; baseMax = 100; minOctShift = -1; maxOctShift = 1; break; // E1..E7
+        default: gKeyCount = 88; baseMin = 21; baseMax = 108; minOctShift = 0; maxOctShift = 0; break;
+    }
+    gOctaveOffset = std::clamp(gOctaveOffset, minOctShift, maxOctShift);
+    int shiftedMin = baseMin + gOctaveOffset * 12;
+    int shiftedMax = baseMax + gOctaveOffset * 12;
+    if (shiftedMin < 21) {
+        int delta = 21 - shiftedMin;
+        shiftedMin += delta;
+        shiftedMax += delta;
+    }
+    if (shiftedMax > 108) {
+        int delta = shiftedMax - 108;
+        shiftedMin -= delta;
+        shiftedMax -= delta;
+    }
+    gVisibleMinMidi = std::clamp(shiftedMin, 21, 108);
+    gVisibleMaxMidi = std::clamp(shiftedMax, gVisibleMinMidi, 108);
+}
+
 QColor mixColor(const QColor& a, const QColor& b, float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     return QColor::fromRgbF(
@@ -89,13 +122,34 @@ PianoKeyboardWidget::PianoKeyboardWidget(QWidget* parent) : QWidget(parent) {
     setFixedHeight(176);
 }
 
+void PianoKeyboardWidget::setGlobalKeyRange(int keyCount, int octaveOffset) {
+    gKeyCount = keyCount;
+    gOctaveOffset = octaveOffset;
+    recomputeVisibleRange();
+}
+
+int PianoKeyboardWidget::visibleMinMidi() { return gVisibleMinMidi; }
+int PianoKeyboardWidget::visibleMaxMidi() { return gVisibleMaxMidi; }
+int PianoKeyboardWidget::globalKeyCount() { return gKeyCount; }
+int PianoKeyboardWidget::globalOctaveOffset() { return gOctaveOffset; }
+
+void PianoKeyboardWidget::setKeyRange(int keyCount, int octaveOffset) {
+    setGlobalKeyRange(keyCount, octaveOffset);
+    resizeEvent(nullptr);
+    update();
+}
+
 void PianoKeyboardWidget::resizeEvent(QResizeEvent* event) {
-    QWidget::resizeEvent(event);
-    constexpr float kWhiteCount = 52.0f;
-    constexpr float kMaxWhiteW = 29.0f;
+    if (event) QWidget::resizeEvent(event);
+    int whiteCount = 0;
+    for (int m = gVisibleMinMidi; m <= gVisibleMaxMidi; ++m) {
+        if (!MusicTheory::isBlackKey(m)) whiteCount++;
+    }
+    whiteCount = std::max(7, whiteCount);
+    float maxWhiteW = (gKeyCount <= 37) ? 38.0f : (gKeyCount <= 61 ? 33.0f : 29.0f);
     float availW = std::max(100.0f, static_cast<float>(width()) - 12.0f);
-    float totalW = std::min(availW, kWhiteCount * kMaxWhiteW);
-    float whiteW = totalW / kWhiteCount;
+    float totalW = std::min(availW, static_cast<float>(whiteCount) * maxWhiteW);
+    float whiteW = totalW / static_cast<float>(whiteCount);
     // Maintain authentic grand piano key proportion (~6.0 : 1 height-to-width ratio)
     int idealKeyH = std::clamp(static_cast<int>(std::round(whiteW * 6.0f)), 118, 178);
     int targetH = idealKeyH + 27; // 16px aura + 7px crimson felt + 4px bottom lip
@@ -105,26 +159,34 @@ void PianoKeyboardWidget::resizeEvent(QResizeEvent* event) {
 }
 
 void PianoKeyboardWidget::computeKeyColumns(float widgetWidth, std::array<KeyColumn, 128>& outCols) {
-    constexpr int kWhiteCount = 52;
-    constexpr float kMaxWhiteW = 29.0f;
+    outCols.fill(KeyColumn{});
+    const int minM = gVisibleMinMidi;
+    const int maxM = gVisibleMaxMidi;
+    int whiteCount = 0;
+    for (int m = minM; m <= maxM; ++m) {
+        if (!MusicTheory::isBlackKey(m)) whiteCount++;
+    }
+    whiteCount = std::max(7, whiteCount);
+
+    const float maxWhiteW = (gKeyCount <= 37) ? 38.0f : (gKeyCount <= 61 ? 33.0f : 29.0f);
     const float availW = std::max(100.0f, widgetWidth - 12.0f);
-    const float totalW = std::min(availW, static_cast<float>(kWhiteCount) * kMaxWhiteW);
+    const float totalW = std::min(availW, static_cast<float>(whiteCount) * maxWhiteW);
     const float startX = (widgetWidth - totalW) * 0.5f;
-    const float whiteW = totalW / static_cast<float>(kWhiteCount);
+    const float whiteW = totalW / static_cast<float>(whiteCount);
     const float blackW = whiteW * 0.60f;
 
     std::array<float, 128> whiteX{};
     int wi = 0;
-    for (int m = 21; m <= 108; ++m) {
+    for (int m = minM; m <= maxM; ++m) {
         if (!MusicTheory::isBlackKey(m)) {
             whiteX[m] = startX + wi * whiteW;
             outCols[m] = { whiteX[m], whiteW, whiteX[m] + whiteW * 0.5f, false };
             wi++;
         }
     }
-    for (int m = 21; m <= 108; ++m) {
+    for (int m = minM; m <= maxM; ++m) {
         if (MusicTheory::isBlackKey(m)) {
-            float cx = whiteX[m - 1] + whiteW;
+            float cx = (m - 1 >= minM) ? (whiteX[m - 1] + whiteW) : startX;
             outCols[m] = { cx - blackW * 0.5f, blackW, cx, true };
         }
     }
@@ -156,7 +218,14 @@ void PianoKeyboardWidget::setPcKeyMap(bool enabled, int baseMidiNote, PcKeyLayou
 }
 
 void PianoKeyboardWidget::updateLiveState(const std::array<KeyVisualState, 128>& keys, float dt, bool sustainPedal) {
-    sustainPedal_ = sustainPedal;
+    PedalState ps{};
+    ps.damperCc = sustainPedal ? 127 : 0;
+    updateLiveState(keys, dt, ps);
+}
+
+void PianoKeyboardWidget::updateLiveState(const std::array<KeyVisualState, 128>& keys, float dt, const PedalState& pedals) {
+    pedalState_ = pedals;
+    sustainPedal_ = (pedals.damperLevel01() > 0.01f);
     hintPulsePhase_ += dt * 4.2f;
     if (hintPulsePhase_ > 6.283185f) hintPulsePhase_ -= 6.283185f;
     float fastRise = 1.0f - std::exp(-dt * 42.0f);
@@ -262,18 +331,20 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
     // Fill aura strip background seamlessly with main canvas
     p.fillRect(QRectF(0, 0, W, bedTop), pal.bgCanvas);
 
-    // Shared single-source-of-truth 88-key columns (aspect-ratio preserved & centered on wide screens!)
+    // Shared single-source-of-truth adaptive key columns (aspect-ratio preserved & centered on wide screens!)
+    const int minM = gVisibleMinMidi;
+    const int maxM = gVisibleMaxMidi;
     std::array<KeyColumn, 128> cols{};
     computeKeyColumns(W, cols);
-    const float bedLeft  = cols[21].x;
-    const float bedRight = cols[108].x + cols[108].width;
-    const float whiteW   = cols[21].width;
-    const float blackW   = cols[22].width;
+    const float bedLeft  = cols[minM].x;
+    const float bedRight = cols[maxM].x + cols[maxM].width;
+    const float whiteW   = cols[minM].width;
+    const float blackW   = whiteW * 0.60f;
 
     std::array<float, 128> whiteX{};
     std::array<float, 128> centerX{};
     std::array<float, 128> keyW{};
-    for (int m = 21; m <= 108; ++m) {
+    for (int m = minM; m <= maxM; ++m) {
         whiteX[m]  = cols[m].x;
         centerX[m] = cols[m].centerX;
         keyW[m]    = cols[m].width;
@@ -281,7 +352,7 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
 
     // Subtle rising concert-brass/sapphire aura above active keys
     if (animationsEnabled_) {
-        for (int m = 21; m <= 108; ++m) {
+        for (int m = minM; m <= maxM; ++m) {
             const auto& ka = anims_[m];
             if (ka.glow <= 0.03f) continue;
             QColor col = ka.lastPlayback ? pal.notePlayback : (m < 60 ? pal.handLeft : pal.handRight);
@@ -293,6 +364,7 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
             p.fillRect(QRectF(centerX[m] - keyW[m] * 0.52f, 0, keyW[m] * 1.04f, bedTop), g);
         }
         for (const auto& h : halos_) {
+            if (h.midi < minM || h.midi > maxM) continue;
             float t = std::clamp(h.age / h.life, 0.0f, 1.0f);
             float inv = 1.0f - t;
             float y = bedTop - 2.0f - easeOutCubic(t) * (auraBand - 2.0f);
@@ -327,14 +399,25 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
         p.drawLine(QPointF(bedRight + 1.0f, bedTop), QPointF(bedRight + 1.0f, H));
     }
 
-    if (sustainPedal_) {
-        QRectF pedPill(W * 0.5f - 34.0f, 1.0f, 68.0f, 14.0f);
+    if (sustainPedal_ || pedalState_.isSostenutoDown() || pedalState_.softCc >= 16) {
+        QStringList pedParts;
+        if (pedalState_.softCc >= 16) pedParts << QStringLiteral("柔音");
+        if (pedalState_.isSostenutoDown()) pedParts << QStringLiteral("持音");
+        if (sustainPedal_) {
+            int pct = static_cast<int>(std::round(pedalState_.damperLevel01() * 100.0f));
+            pedParts << (pedalState_.isHalfPedalZone()
+                ? QStringLiteral("半踏板 %1%").arg(pct)
+                : QStringLiteral("延音 ●"));
+        }
+        QString pedText = pedParts.join(QStringLiteral(" · "));
+        float pillW = std::max(72.0f, static_cast<float>(pedText.size()) * 11.0f + 16.0f);
+        QRectF pedPill(W * 0.5f - pillW * 0.5f, 1.0f, pillW, 14.0f);
         p.setPen(QPen(pal.accentBrass, 1.0));
         p.setBrush(pal.bgElevated);
         p.drawRoundedRect(pedPill, 7.0, 7.0);
-        p.setFont(QFont("Georgia", 8, QFont::Bold));
+        p.setFont(QFont("Microsoft YaHei UI", 7, QFont::Bold));
         p.setPen(pal.accentBrass);
-        p.drawText(pedPill, Qt::AlignCenter, QStringLiteral("Ped. ●"));
+        p.drawText(pedPill, Qt::AlignCenter, pedText);
     }
 
     const float keyTop = bedTop + 7.0f;
@@ -345,7 +428,7 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
     p.setFont(lblFont);
 
     // Pass 1: White ivory keys
-    for (int m = 21; m <= 108; ++m) {
+    for (int m = minM; m <= maxM; ++m) {
         if (MusicTheory::isBlackKey(m)) continue;
         const auto& ka = anims_[m];
         float kx = whiteX[m];
@@ -430,7 +513,7 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
     }
 
     // Pass 2: Matte ebony black keys
-    for (int m = 21; m <= 108; ++m) {
+    for (int m = minM; m <= maxM; ++m) {
         if (!MusicTheory::isBlackKey(m)) continue;
         const auto& ka = anims_[m];
         float bx = centerX[m] - blackW * 0.5f;

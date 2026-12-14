@@ -1,5 +1,6 @@
 #include "main_window.h"
 #include "audio_settings_dialog.h"
+#include "hardware_settings_dialog.h"
 #include "overlay_drawer.h"
 #include "practice_settings_popover.h"
 #include "practice_stats_dialog.h"
@@ -485,10 +486,29 @@ void PianoMainWindow::showSettingsGearMenu(const QPoint& globalPos) {
 
     menu.addSeparator();
 
+    QAction* hwAct = menu.addAction(QStringLiteral("🎹 硬件与手感（力度曲线 / 三踏板 / 琴键数）…"));
+    connect(hwAct, &QAction::triggered, this, &PianoMainWindow::openHardwareSettings);
+
     QAction* advAudioAct = menu.addAction(QStringLiteral("⚙️ 高级音频设置…"));
     connect(advAudioAct, &QAction::triggered, this, &PianoMainWindow::openAudioSettings);
 
     menu.exec(globalPos);
+}
+
+void PianoMainWindow::openHardwareSettings() {
+    HardwareSettingsDialog dlg(theme_, synth_.velocityCurveProfile(), keyboardKeyCount_, this);
+    activeHardwareDlg_ = &dlg;
+    dlg.updateLivePedals(midi_.getPedalState());
+    connect(&dlg, &HardwareSettingsDialog::velocityProfileChanged, this, [this](const VelocityCurveProfile& p) {
+        synth_.setVelocityCurveProfile(p);
+        saveUserSettings();
+    });
+    connect(&dlg, &HardwareSettingsDialog::keyboardKeyCountChanged, this, [this](int keyCount) {
+        applyKeyboardRange(keyCount, 0, true);
+        saveUserSettings();
+    });
+    dlg.exec();
+    activeHardwareDlg_ = nullptr;
 }
 
 void PianoMainWindow::openConnectPianoWizard(bool isFirstLaunch) {
