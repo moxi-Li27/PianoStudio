@@ -75,6 +75,7 @@ PianoMainWindow::PianoMainWindow(QWidget* parent)
 
 PianoMainWindow::~PianoMainWindow() {
     if (pluginEditorWin_) pluginEditorWin_->closeEditor();
+    audio_.setAccompanimentPlayer(nullptr);
     audio_.stop();
     synthRouter_.clearPlugin();
     midi_.closeDevice();
@@ -89,6 +90,7 @@ void PianoMainWindow::closeEvent(QCloseEvent* event) {
     stopDemoNotes();
     if (uiTimer_) uiTimer_->stop();
     if (pluginEditorWin_) pluginEditorWin_->closeEditor();
+    audio_.setAccompanimentPlayer(nullptr);
     audio_.stop();
     synthRouter_.clearPlugin();
     midi_.closeDevice();
@@ -119,12 +121,16 @@ void PianoMainWindow::setupEngines() {
     });
 
     autoLoadSoundFont();
+    audio_.setAccompanimentPlayer(&accompaniment_);
 
     bool midiOk = midi_.openPreferredDevice();
     midi_.openPreferredOutput();
 
     if (!audio_.start(AudioDriverMode::WasapiShared)) {
         showNotice(QStringLiteral("发声通道未就绪，请点右上角「连接钢琴 ▾ → 没声音？一键排查」"), true);
+    }
+    if (waterfallPage_) {
+        waterfallPage_->setOutputSampleRate(audio_.sampleRate());
     }
 
     if (midiOk) {
@@ -158,6 +164,7 @@ void PianoMainWindow::buildUi() {
 
     waterfallPage_ = new WaterfallPage(songLibrary_, root);
     waterfallPage_->setBookmarksFilePath(projectDir + "/practice_bookmarks.txt");
+    waterfallPage_->setAccompanimentPlayer(&accompaniment_, projectDir + "/accompaniment_links.txt");
     stageStack_->addWidget(waterfallPage_);
 
     sightReadingPage_ = new SightReadingPage(root);
@@ -249,6 +256,22 @@ void PianoMainWindow::buildUi() {
     connect(practicePopover_, &PracticeSettingsPopover::accompanimentVolumeChanged, this, [this](int pct) {
         if (waterfallPage_) waterfallPage_->setAccompanimentVolumePct(pct);
     });
+    connect(practicePopover_, &PracticeSettingsPopover::importAudioAccompanimentRequested, this, [this]() {
+        if (practicePopover_) practicePopover_->hide();
+        openAudioAccompanimentDialog();
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::clearAudioAccompanimentRequested, this, [this]() {
+        if (waterfallPage_) waterfallPage_->clearAudioAccompaniment();
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::audioAccompanimentVolumeChanged, this, [this](int pct) {
+        if (waterfallPage_) waterfallPage_->setAudioAccompanimentVolumePct(pct);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::audioAccompanimentOffsetStepRequested, this, [this](int deltaMs) {
+        if (waterfallPage_) waterfallPage_->stepAudioAccompanimentOffsetMs(deltaMs);
+    });
+    connect(practicePopover_, &PracticeSettingsPopover::audioAccompanimentOffsetResetRequested, this, [this]() {
+        if (waterfallPage_) waterfallPage_->resetAudioAccompanimentOffsetMs();
+    });
     connect(practicePopover_, &PracticeSettingsPopover::showNoteNamesToggled, this, [this](bool on) {
         if (waterfallPage_) waterfallPage_->setShowNoteNames(on);
     });
@@ -300,6 +323,15 @@ void PianoMainWindow::buildUi() {
     connect(clipsNotesDrawer_, &ClipsNotesDrawer::jumpToMeasureRequested, this, [this](int m) {
         if (overlayDrawer_) overlayDrawer_->closeDrawer();
         if (waterfallPage_) waterfallPage_->jumpToMeasure(m);
+    });
+    connect(clipsNotesDrawer_, &ClipsNotesDrawer::importAccompanimentRequested, this, [this]() {
+        openAudioAccompanimentDialog();
+    });
+    connect(clipsNotesDrawer_, &ClipsNotesDrawer::clearAccompanimentRequested, this, [this]() {
+        if (waterfallPage_) {
+            waterfallPage_->clearAudioAccompaniment();
+            waterfallPage_->syncClipsNotesDrawer(clipsNotesDrawer_);
+        }
     });
 
     freeAssistPopover_ = buildFreePlayAssistPopover();
@@ -1169,6 +1201,7 @@ void PianoMainWindow::onUiTick() {
     synthRouter_.processMainThreadCallbacks();
     if (waterfallPage_) {
         waterfallPage_->setPluginLatencyMs(synthRouter_.activePluginLatencyMs());
+        waterfallPage_->setOutputSampleRate(audio_.sampleRate());
     }
     synth_.reclaimRetiredBanks();
 

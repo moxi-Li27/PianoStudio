@@ -33,7 +33,9 @@ public:
                      int currentSpeedPct,
                      const std::vector<MeasureHeatmapCell>& heatmap,
                      const std::vector<PracticeClip>& clips,
-                     const std::vector<MeasureNote>& notes);
+                     const std::vector<MeasureNote>& notes,
+                     const QString& accompanimentName = QString(),
+                     int accompanimentOffsetMs = 0);
 
 signals:
     void applyWeakLoopRequested(int startMeasure, int endMeasure, int startSpeedPct);
@@ -43,6 +45,8 @@ signals:
     void removeClipRequested(const std::string& clipId);
     void saveMeasureNoteRequested(int measureIdx, const QString& text);
     void jumpToMeasureRequested(int measureIdx);
+    void importAccompanimentRequested();
+    void clearAccompanimentRequested();
 
 private:
     UiTheme theme_ = UiTheme::ObsidianDark;
@@ -64,6 +68,9 @@ private:
     QSpinBox* noteMeasureSpin_ = nullptr;
     QLineEdit* noteTextEdit_ = nullptr;
     QVBoxLayout* notesListLay_ = nullptr;
+
+    QLabel* accInfoLbl_ = nullptr;
+    QPushButton* accClearBtn_ = nullptr;
 };
 
 } // namespace piano::qtui

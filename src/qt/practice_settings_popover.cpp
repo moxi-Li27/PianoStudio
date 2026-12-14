@@ -173,6 +173,84 @@ PracticeSettingsPopover::PracticeSettingsPopover(QWidget* parent)
 
     addDivider(root);
 
+    // 2.5 Phase 3B: Audio Accompaniment Track (WAV/FLAC/MP3/Ogg + SoundTouch time-stretch)
+    auto* accHdr = new QHBoxLayout();
+    auto* accTitle = new QLabel(QStringLiteral("原曲伴奏轨（变速不变调）"), body);
+    accTitle->setProperty("sectionTitle", true);
+    auto* accImportBtn = new QPushButton(QStringLiteral("🎵 导入伴奏…"), body);
+    accImportBtn->setProperty("chip", true);
+    accImportBtn->setCursor(Qt::PointingHandCursor);
+    connect(accImportBtn, &QPushButton::clicked, this, [this]() {
+        hide();
+        emit importAudioAccompanimentRequested();
+    });
+    audioAccClearBtn_ = new QPushButton(QStringLiteral("清除"), body);
+    audioAccClearBtn_->setProperty("chip", true);
+    audioAccClearBtn_->setCursor(Qt::PointingHandCursor);
+    connect(audioAccClearBtn_, &QPushButton::clicked, this, &PracticeSettingsPopover::clearAudioAccompanimentRequested);
+    accHdr->addWidget(accTitle);
+    accHdr->addStretch();
+    accHdr->addWidget(accImportBtn);
+    accHdr->addWidget(audioAccClearBtn_);
+    root->addLayout(accHdr);
+
+    audioAccNameLbl_ = new QLabel(QStringLiteral("未绑定原曲伴奏（支持 WAV / FLAC / MP3 / Ogg）"), body);
+    audioAccNameLbl_->setProperty("muted", true);
+    audioAccNameLbl_->setStyleSheet("font-size:11px;");
+    root->addWidget(audioAccNameLbl_);
+
+    audioAccDetailBox_ = new QWidget(body);
+    auto* accDetLay = new QVBoxLayout(audioAccDetailBox_);
+    accDetLay->setContentsMargins(0, 2, 0, 0);
+    accDetLay->setSpacing(6);
+
+    auto* accVolRow = new QHBoxLayout();
+    accVolRow->setSpacing(8);
+    auto* accVolTitle = new QLabel(QStringLiteral("原曲伴奏音量"), audioAccDetailBox_);
+    accVolTitle->setStyleSheet("font-size:12px;");
+    audioAccVolSlider_ = new QSlider(Qt::Horizontal, audioAccDetailBox_);
+    audioAccVolSlider_->setRange(0, 150);
+    audioAccVolSlider_->setValue(80);
+    audioAccVolLbl_ = new QLabel(QStringLiteral("80%"), audioAccDetailBox_);
+    audioAccVolLbl_->setFixedWidth(38);
+    audioAccVolLbl_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    audioAccVolLbl_->setProperty("muted", true);
+    connect(audioAccVolSlider_, &QSlider::valueChanged, this, [this](int v) {
+        audioAccVolLbl_->setText(QString("%1%").arg(v));
+        if (!syncing_) emit audioAccompanimentVolumeChanged(v);
+    });
+    accVolRow->addWidget(accVolTitle);
+    accVolRow->addWidget(audioAccVolSlider_, 1);
+    accVolRow->addWidget(audioAccVolLbl_);
+    accDetLay->addLayout(accVolRow);
+
+    auto* offRow = new QHBoxLayout();
+    offRow->setSpacing(6);
+    auto* offLbl = new QLabel(QStringLiteral("前奏对齐偏移"), audioAccDetailBox_);
+    offLbl->setStyleSheet("font-size:12px;");
+    auto* offMinus = new QPushButton(QStringLiteral("−50ms"), audioAccDetailBox_);
+    offMinus->setProperty("chip", true);
+    offMinus->setCursor(Qt::PointingHandCursor);
+    connect(offMinus, &QPushButton::clicked, this, [this]() { emit audioAccompanimentOffsetStepRequested(-50); });
+    audioAccOffsetValBtn_ = new QPushButton(QStringLiteral("0 ms"), audioAccDetailBox_);
+    audioAccOffsetValBtn_->setProperty("chip", true);
+    audioAccOffsetValBtn_->setCursor(Qt::PointingHandCursor);
+    audioAccOffsetValBtn_->setToolTip(QStringLiteral("点击归零"));
+    connect(audioAccOffsetValBtn_, &QPushButton::clicked, this, &PracticeSettingsPopover::audioAccompanimentOffsetResetRequested);
+    auto* offPlus = new QPushButton(QStringLiteral("+50ms"), audioAccDetailBox_);
+    offPlus->setProperty("chip", true);
+    offPlus->setCursor(Qt::PointingHandCursor);
+    connect(offPlus, &QPushButton::clicked, this, [this]() { emit audioAccompanimentOffsetStepRequested(+50); });
+    offRow->addWidget(offLbl);
+    offRow->addStretch();
+    offRow->addWidget(offMinus);
+    offRow->addWidget(audioAccOffsetValBtn_);
+    offRow->addWidget(offPlus);
+    accDetLay->addLayout(offRow);
+    root->addWidget(audioAccDetailBox_);
+
+    addDivider(root);
+
     // 3. Practice Assists
     auto* assistTitle = new QLabel(QStringLiteral("练琴辅助"), body);
     assistTitle->setProperty("sectionTitle", true);
@@ -361,6 +439,23 @@ void PracticeSettingsPopover::syncState(const PracticeSettingsSnapshot& st) {
     sheetSection_->setVisible(st.isSheetView || st.isRollingView);
     twoPageSw_->setIsToggled(st.twoPageSpread);
     pedalTurnSw_->setIsToggled(st.pedalPageTurn);
+
+    // Phase 3B accompaniment UI state
+    if (audioAccClearBtn_) audioAccClearBtn_->setVisible(st.hasAudioAccompaniment);
+    if (audioAccDetailBox_) audioAccDetailBox_->setVisible(st.hasAudioAccompaniment);
+    if (audioAccNameLbl_) {
+        audioAccNameLbl_->setText(st.hasAudioAccompaniment
+            ? (QStringLiteral("已绑定：") + st.audioAccompanimentName)
+            : QStringLiteral("未绑定原曲伴奏（支持 WAV / FLAC / MP3 / Ogg）"));
+    }
+    if (audioAccVolSlider_) audioAccVolSlider_->setValue(std::clamp(st.audioAccompanimentVolPct, 0, 150));
+    if (audioAccVolLbl_) audioAccVolLbl_->setText(QString("%1%").arg(st.audioAccompanimentVolPct));
+    if (audioAccOffsetValBtn_) {
+        audioAccOffsetValBtn_->setText(st.audioAccompanimentOffsetMs == 0
+            ? QStringLiteral("0 ms")
+            : QString("%1%2 ms").arg(st.audioAccompanimentOffsetMs > 0 ? "+" : "").arg(st.audioAccompanimentOffsetMs));
+    }
+
     syncing_ = false;
 }
 

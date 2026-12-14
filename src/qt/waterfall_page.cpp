@@ -207,6 +207,7 @@ void WaterfallPage::emitReleasedNotes(const std::vector<int>& notes) {
 
 void WaterfallPage::pauseAndRelease() {
     emitReleasedNotes(engine_.pause());
+    if (accompanimentPlayer_) accompanimentPlayer_->setPlaying(false);
     if (!lastWaitingHints_.empty()) {
         lastWaitingHints_.clear();
         emit hintNotesChanged({});
@@ -225,6 +226,7 @@ void WaterfallPage::loadSongByIndex(int index) {
     heatmapFromRecording_ = false;
     activeHeatmap_.clear();
     rebuildDerivedSongAndOverlays(false);
+    reloadLinkedAccompanimentForCurrentSong();
     wrongLiveNotes_.clear();
     timingText_.clear();
     if (sheetWidget_) sheetWidget_->resetScroll();
@@ -236,6 +238,117 @@ void WaterfallPage::setBookmarksFilePath(const QString& path) {
     bookmarksFilePath_ = path;
     bookmarks_.loadFromFile(path.toStdWString());
     refreshOverlayConfig();
+}
+
+double WaterfallPage::beatToSongSec(double beat) const {
+    return beat * (60.0 / static_cast<double>(std::max(20, engine_.song().defaultBpm)));
+}
+
+void WaterfallPage::setAccompanimentPlayer(AccompanimentPlayer* player, const QString& linksFilePath) {
+    accompanimentPlayer_ = player;
+    accompanimentLinksPath_ = linksFilePath;
+    if (!linksFilePath.isEmpty()) {
+        accompanimentLinks_.loadFromFile(linksFilePath.toStdWString());
+    }
+    reloadLinkedAccompanimentForCurrentSong();
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::setOutputSampleRate(int sampleRate) {
+    if (sampleRate >= 22050 && sampleRate <= 192000) {
+        accompanimentOutputSr_ = sampleRate;
+        if (accompanimentPlayer_) {
+            accompanimentPlayer_->setOutputSampleRate(sampleRate);
+        }
+    }
+}
+
+void WaterfallPage::saveActiveAccompanimentLink() {
+    if (!accompanimentPlayer_ || !accompanimentPlayer_->hasTrack() || baseSong_.id.empty()) return;
+    AccompanimentLink link{};
+    link.audioFilePath = accompanimentPlayer_->trackPath();
+    link.offsetMs = accompanimentPlayer_->offsetMs();
+    link.volumePct = audioAccVolPct_;
+    accompanimentLinks_.setLink(baseSong_.id, link);
+    if (!accompanimentLinksPath_.isEmpty()) {
+        accompanimentLinks_.saveToFile(accompanimentLinksPath_.toStdWString());
+    }
+}
+
+void WaterfallPage::reloadLinkedAccompanimentForCurrentSong() {
+    if (!accompanimentPlayer_) return;
+    accompanimentPlayer_->unloadTrack();
+    if (baseSong_.id.empty() || !accompanimentLinks_.hasLink(baseSong_.id)) return;
+
+    AccompanimentLink link = accompanimentLinks_.linkForSong(baseSong_.id);
+    std::wstring err;
+    if (accompanimentPlayer_->loadTrack(link.audioFilePath, accompanimentOutputSr_, err)) {
+        accompanimentPlayer_->setOffsetMs(link.offsetMs);
+        audioAccVolPct_ = std::clamp(link.volumePct, 0, 150);
+        accompanimentPlayer_->setVolume(static_cast<float>(audioAccVolPct_) / 100.0f);
+        accompanimentPlayer_->seekToSongSec(beatToSongSec(engine_.currentBeat()));
+    }
+}
+
+bool WaterfallPage::loadAudioAccompaniment(const QString& filePath) {
+    if (!accompanimentPlayer_) return false;
+    std::wstring err;
+    if (!accompanimentPlayer_->loadTrack(filePath.toStdWString(), accompanimentOutputSr_, err)) {
+        emit statusNotice(QStringLiteral("导入原曲伴奏失败：") + QString::fromStdWString(err), true);
+        return false;
+    }
+    accompanimentPlayer_->setOffsetMs(0);
+    accompanimentPlayer_->setVolume(static_cast<float>(audioAccVolPct_) / 100.0f);
+    accompanimentPlayer_->seekToSongSec(beatToSongSec(engine_.currentBeat()));
+    saveActiveAccompanimentLink();
+    emit practiceStateChanged();
+
+    const int srcSr = accompanimentPlayer_->sourceSampleRate();
+    const double durSec = accompanimentPlayer_->trackDurationSec();
+    QString srHint = (srcSr > 0 && srcSr != accompanimentOutputSr_)
+        ? QStringLiteral("（%1 Hz → %2 Hz 已自动重采样对齐）").arg(srcSr).arg(accompanimentOutputSr_)
+        : QStringLiteral("（%1 Hz）").arg(accompanimentOutputSr_);
+    emit statusNotice(QStringLiteral("已绑定原曲伴奏：%1 · %2 秒%3")
+                          .arg(QString::fromStdWString(accompanimentPlayer_->trackDisplayName()))
+                          .arg(durSec, 0, 'f', 1)
+                          .arg(srHint));
+    return true;
+}
+
+void WaterfallPage::clearAudioAccompaniment() {
+    if (accompanimentPlayer_) accompanimentPlayer_->unloadTrack();
+    if (!baseSong_.id.empty()) {
+        accompanimentLinks_.removeLink(baseSong_.id);
+        if (!accompanimentLinksPath_.isEmpty()) {
+            accompanimentLinks_.saveToFile(accompanimentLinksPath_.toStdWString());
+        }
+    }
+    emit practiceStateChanged();
+    emit statusNotice(QStringLiteral("已移除当前曲目的原曲伴奏轨"));
+}
+
+void WaterfallPage::setAudioAccompanimentVolumePct(int pct) {
+    audioAccVolPct_ = std::clamp(pct, 0, 150);
+    if (accompanimentPlayer_) {
+        accompanimentPlayer_->setVolume(static_cast<float>(audioAccVolPct_) / 100.0f);
+    }
+    saveActiveAccompanimentLink();
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::stepAudioAccompanimentOffsetMs(int deltaMs) {
+    if (!accompanimentPlayer_ || !accompanimentPlayer_->hasTrack()) return;
+    int next = std::clamp(accompanimentPlayer_->offsetMs() + deltaMs, -60000, 60000);
+    accompanimentPlayer_->setOffsetMs(next);
+    saveActiveAccompanimentLink();
+    emit practiceStateChanged();
+}
+
+void WaterfallPage::resetAudioAccompanimentOffsetMs() {
+    if (!accompanimentPlayer_ || !accompanimentPlayer_->hasTrack()) return;
+    accompanimentPlayer_->setOffsetMs(0);
+    saveActiveAccompanimentLink();
+    emit practiceStateChanged();
 }
 
 void WaterfallPage::rebuildDerivedSongAndOverlays(bool preservePosition) {
@@ -320,6 +433,7 @@ void WaterfallPage::togglePlayPause() {
         engine_.setPlaying(true);
     } else {
         emitReleasedNotes(engine_.pause());
+        if (accompanimentPlayer_) accompanimentPlayer_->setPlaying(false);
     }
     updateInfoStrip();
     emit practiceStateChanged();
@@ -327,6 +441,9 @@ void WaterfallPage::togglePlayPause() {
 
 void WaterfallPage::restartSong() {
     emitReleasedNotes(engine_.restart(defaultStartBeatForView()));
+    if (accompanimentPlayer_ && accompanimentPlayer_->hasTrack()) {
+        accompanimentPlayer_->seekToSongSec(beatToSongSec(engine_.currentBeat()));
+    }
     wrongLiveNotes_.clear();
     timingText_.clear();
     if (!lastWaitingHints_.empty()) {
@@ -339,6 +456,9 @@ void WaterfallPage::restartSong() {
 
 void WaterfallPage::seekToBeat(double beat) {
     emitReleasedNotes(engine_.seekToBeat(beat));
+    if (accompanimentPlayer_ && accompanimentPlayer_->hasTrack()) {
+        accompanimentPlayer_->seekToSongSec(beatToSongSec(engine_.currentBeat()));
+    }
     if (!lastWaitingHints_.empty()) {
         lastWaitingHints_.clear();
         emit hintNotesChanged({});
@@ -514,6 +634,9 @@ void WaterfallPage::applyWeakLoop(int startMeasure, int endMeasure, int startSpe
     engine_.setAutoSpeedTrain(true);
     engine_.setWaitMode(true);
     emitReleasedNotes(engine_.seekToBeat(aBeat));
+    if (accompanimentPlayer_ && accompanimentPlayer_->hasTrack()) {
+        accompanimentPlayer_->seekToSongSec(beatToSongSec(engine_.currentBeat()));
+    }
     startCountInIfEnabled();
     engine_.setPlaying(true);
     updateInfoStrip();
@@ -555,6 +678,9 @@ void WaterfallPage::activateBookmarkClip(int startMeasure, int endMeasure, int t
     engine_.setLoopRange(aBeat, bBeat);
     engine_.setSpeedPercent(targetSpeedPct);
     emitReleasedNotes(engine_.seekToBeat(aBeat));
+    if (accompanimentPlayer_ && accompanimentPlayer_->hasTrack()) {
+        accompanimentPlayer_->seekToSongSec(beatToSongSec(engine_.currentBeat()));
+    }
     updateInfoStrip();
     emit practiceStateChanged();
     emit statusNotice(QStringLiteral("▶ 已载入片段：第 %1–%2 小节（%3%）")
@@ -591,6 +717,12 @@ void WaterfallPage::syncClipsNotesDrawer(ClipsNotesDrawer* drawer) const {
     int curBar = std::clamp(static_cast<int>(std::floor(std::max(0.0, engine_.currentBeat()) / bb)), 0, totalBars - 1);
     int loopStartBar = (engine_.loopA() >= 0.0) ? static_cast<int>(std::round(engine_.loopA() / bb)) : -1;
     int loopEndBar = (engine_.loopB() > engine_.loopA()) ? (static_cast<int>(std::round(engine_.loopB() / bb)) - 1) : -1;
+    const QString accName = (accompanimentPlayer_ && accompanimentPlayer_->hasTrack())
+        ? QString::fromStdWString(accompanimentPlayer_->trackDisplayName())
+        : QString();
+    const int accOffsetMs = (accompanimentPlayer_ && accompanimentPlayer_->hasTrack())
+        ? accompanimentPlayer_->offsetMs()
+        : 0;
     drawer->refreshData(baseSong_.id,
                         QString::fromStdWString(baseSong_.title),
                         totalBars,
@@ -600,7 +732,9 @@ void WaterfallPage::syncClipsNotesDrawer(ClipsNotesDrawer* drawer) const {
                         engine_.speedPercent(),
                         activeHeatmap_,
                         bookmarks_.clipsForSong(baseSong_.id),
-                        bookmarks_.notesForSong(baseSong_.id));
+                        bookmarks_.notesForSong(baseSong_.id),
+                        accName,
+                        accOffsetMs);
 }
 
 void WaterfallPage::setTwoPageSpread(bool enabled) {
@@ -632,6 +766,12 @@ PracticeSettingsSnapshot WaterfallPage::practiceSettingsSnapshot() const {
     st.effectiveKeyName = QString::fromStdWString(MusicTheory::keySignatureName(displaySong_.keyFifths));
     st.swapHands = swapHands_;
     st.accompanimentVolPct = accompanimentVolPct_;
+    st.hasAudioAccompaniment = (accompanimentPlayer_ && accompanimentPlayer_->hasTrack());
+    if (st.hasAudioAccompaniment) {
+        st.audioAccompanimentName = QString::fromStdWString(accompanimentPlayer_->trackDisplayName());
+        st.audioAccompanimentOffsetMs = accompanimentPlayer_->offsetMs();
+    }
+    st.audioAccompanimentVolPct = audioAccVolPct_;
     st.showNoteNames = overlayCfg_.showNoteNames;
     st.showBeatCounts = overlayCfg_.showBeatCounts;
     st.showHeatmap = overlayCfg_.showHeatmap;
@@ -657,6 +797,9 @@ PracticeSettingsSnapshot WaterfallPage::practiceSettingsSnapshot() const {
 
 void WaterfallPage::loopSingleMeasure(int measureIdx) {
     emitReleasedNotes(engine_.loopSingleMeasure(measureIdx, defaultStartBeatForView()));
+    if (accompanimentPlayer_ && accompanimentPlayer_->hasTrack()) {
+        accompanimentPlayer_->seekToSongSec(beatToSongSec(engine_.currentBeat()));
+    }
     startCountInIfEnabled();
     engine_.setPlaying(true);
     updateInfoStrip();
@@ -781,6 +924,15 @@ void WaterfallPage::onKeyStatesUpdated(const std::array<KeyVisualState, 128>& ke
         ? ((pluginLatencyMs_ / 1000.0) * (std::max(20, engine_.effectiveBpm()) / 60.0))
         : 0.0;
     const double visualBeat = engine_.currentBeat() - visualLatencyBeat;
+
+    if (accompanimentPlayer_ && accompanimentPlayer_->hasTrack()) {
+        const double songTimeSec = beatToSongSec(visualBeat);
+        const double tempoRatio = (static_cast<double>(engine_.speedPercent()) / 100.0) *
+                                  (engine_.adaptiveTempoEnabled() ? engine_.adaptiveFactor() : 1.0);
+        const bool accPlaying = isActivePage_ && engine_.isPlaying() && !tickRes.isWaitingNow &&
+                                engine_.countInBeatsRemaining() == 0 && !engine_.isFinished();
+        accompanimentPlayer_->syncTransport(songTimeSec, accPlaying, tempoRatio, engine_.transposeSemitones());
+    }
 
     if (waterfallStack_->isVisible()) {
         WaterfallSceneSnapshot snap{};

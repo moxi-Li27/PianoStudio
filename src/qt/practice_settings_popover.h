@@ -44,6 +44,12 @@ struct PracticeSettingsSnapshot {
     bool showLyricsAndSections = true;
     std::vector<QString> trackNames;
     std::vector<TrackHandAssignment> trackRules;
+
+    // Phase 3B audio accompaniment track
+    bool hasAudioAccompaniment = false;
+    QString audioAccompanimentName;
+    int audioAccompanimentVolPct = 80;
+    int audioAccompanimentOffsetMs = 0;
 };
 
 // Clean Chinese popup panel attached to the top bar's "练琴设置 ▾" button.
@@ -84,6 +90,13 @@ signals:
     void showLyricsToggled(bool on);
     void openClipsNotesDrawerRequested();
 
+    // Phase 3B audio accompaniment track controls
+    void importAudioAccompanimentRequested();
+    void clearAudioAccompanimentRequested();
+    void audioAccompanimentVolumeChanged(int pct);
+    void audioAccompanimentOffsetStepRequested(int deltaMs);
+    void audioAccompanimentOffsetResetRequested();
+
 private:
     UiTheme theme_ = UiTheme::ObsidianDark;
     bool syncing_ = false;
@@ -100,6 +113,14 @@ private:
     QSlider* accompVolSlider_ = nullptr;
     QLabel* accompVolLbl_ = nullptr;
     QVBoxLayout* tracksLay_ = nullptr;
+
+    // Phase 3B audio accompaniment controls
+    QLabel* audioAccNameLbl_ = nullptr;
+    QPushButton* audioAccClearBtn_ = nullptr;
+    QWidget* audioAccDetailBox_ = nullptr;
+    QSlider* audioAccVolSlider_ = nullptr;
+    QLabel* audioAccVolLbl_ = nullptr;
+    QPushButton* audioAccOffsetValBtn_ = nullptr;
 
     ToggleSwitch* noteNamesSw_ = nullptr;
     ToggleSwitch* beatCountsSw_ = nullptr;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "accompaniment/accompaniment_player.h"
 #include "audio_engine.h"
 #include "grand_staff_widget.h"
 #include "midi_input.h"
@@ -87,6 +88,7 @@ private:
 
     void showMetronomeMenu(const QPoint& globalPos);
     void openQuickScoreImport();
+    void openAudioAccompanimentDialog();
     void openRecordingsLibrary();
     void openPracticeStats();
     void reviewCurrentRecording();
@@ -124,6 +126,7 @@ private:
 
     PianoSynthEngine synth_;
     SynthRouter synthRouter_;
+    AccompanimentPlayer accompaniment_;
     AudioEngine audio_;
     MidiInputManager midi_;
     MidiRecorder recorder_;

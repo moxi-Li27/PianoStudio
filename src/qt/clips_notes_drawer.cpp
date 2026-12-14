@@ -161,6 +161,35 @@ ClipsNotesDrawer::ClipsNotesDrawer(QWidget* parent) : QWidget(parent) {
     nl->addLayout(notesListLay_);
     root->addWidget(noteCard);
 
+    // 4. Phase 3B: Song Accompaniment Track Quick Binding
+    auto* accCard = new QFrame(body);
+    accCard->setProperty("card", true);
+    auto* al = new QVBoxLayout(accCard);
+    al->setContentsMargins(12, 10, 12, 10);
+    al->setSpacing(8);
+
+    auto* ah = new QLabel(QStringLiteral("🎵 原曲伴奏轨（WAV / FLAC / MP3 / Ogg）"), accCard);
+    ah->setStyleSheet("font-weight:700;");
+    accInfoLbl_ = new QLabel(QStringLiteral("未绑定原曲伴奏。导入后自动跟随变速与 A–B 循环，变速不变调。"), accCard);
+    accInfoLbl_->setWordWrap(true);
+    accInfoLbl_->setProperty("muted", true);
+
+    auto* accBtnRow = new QHBoxLayout();
+    accBtnRow->setSpacing(6);
+    auto* accImpBtn = new QPushButton(QStringLiteral("导入 / 更换伴奏轨…"), accCard);
+    accImpBtn->setCursor(Qt::PointingHandCursor);
+    connect(accImpBtn, &QPushButton::clicked, this, &ClipsNotesDrawer::importAccompanimentRequested);
+    accClearBtn_ = new QPushButton(QStringLiteral("解绑"), accCard);
+    accClearBtn_->setCursor(Qt::PointingHandCursor);
+    connect(accClearBtn_, &QPushButton::clicked, this, &ClipsNotesDrawer::clearAccompanimentRequested);
+    accBtnRow->addWidget(accImpBtn, 1);
+    accBtnRow->addWidget(accClearBtn_);
+
+    al->addWidget(ah);
+    al->addWidget(accInfoLbl_);
+    al->addLayout(accBtnRow);
+    root->addWidget(accCard);
+
     root->addStretch(1);
 }
 
@@ -178,7 +207,9 @@ void ClipsNotesDrawer::refreshData(const std::string& songId,
                                    int currentSpeedPct,
                                    const std::vector<MeasureHeatmapCell>& heatmap,
                                    const std::vector<PracticeClip>& clips,
-                                   const std::vector<MeasureNote>& notes) {
+                                   const std::vector<MeasureNote>& notes,
+                                   const QString& accompanimentName,
+                                   int accompanimentOffsetMs) {
     songId_ = songId;
     totalBars_ = std::max(1, totalBars);
     currentMeasureIdx_ = std::clamp(currentMeasureIdx, 0, totalBars_ - 1);
@@ -288,6 +319,19 @@ void ClipsNotesDrawer::refreshData(const std::string& songId,
             rl->addWidget(jumpBtn, 1);
             rl->addWidget(delBtn);
             notesListLay_->addWidget(rowW);
+        }
+    }
+
+    if (accInfoLbl_ && accClearBtn_) {
+        if (accompanimentName.isEmpty()) {
+            accInfoLbl_->setText(QStringLiteral("未绑定原曲伴奏。导入后自动跟随变速、移调与 A–B 循环。"));
+            accClearBtn_->setVisible(false);
+        } else {
+            accInfoLbl_->setText(QStringLiteral("已绑定：%1（对齐偏移 %2%3 ms，可在「练琴设置 ▾」微调音量与偏移）")
+                                     .arg(accompanimentName)
+                                     .arg(accompanimentOffsetMs > 0 ? "+" : "")
+                                     .arg(accompanimentOffsetMs));
+            accClearBtn_->setVisible(true);
         }
     }
 }

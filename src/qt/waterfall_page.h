@@ -1,5 +1,6 @@
 #pragma once
 
+#include "accompaniment/accompaniment_player.h"
 #include "midi_input.h"
 #include "practice_analytics.h"
 #include "practice_bookmarks.h"
@@ -98,6 +99,15 @@ public:
     void jumpToMeasure(int measureIdx);
     void syncClipsNotesDrawer(ClipsNotesDrawer* drawer) const;
 
+    // Phase 3B audio accompaniment track (WAV / FLAC / MP3 / Ogg + SoundTouch time-stretch)
+    void setAccompanimentPlayer(AccompanimentPlayer* player, const QString& linksFilePath);
+    void setOutputSampleRate(int sampleRate);
+    bool loadAudioAccompaniment(const QString& filePath);
+    void clearAudioAccompaniment();
+    void setAudioAccompanimentVolumePct(int pct);
+    void stepAudioAccompanimentOffsetMs(int deltaMs);
+    void resetAudioAccompanimentOffsetMs();
+
     // Read-only state queries for top bar & popover sync
     int currentSongIndex() const { return currentSongIndex_; }
     bool isPlaying() const { return engine_.isPlaying(); }
@@ -129,6 +139,9 @@ private:
     void syncActiveWaterfallCanvas();
     void rebuildDerivedSongAndOverlays(bool preservePosition = true);
     void refreshOverlayConfig();
+    double beatToSongSec(double beat) const;
+    void reloadLinkedAccompanimentForCurrentSong();
+    void saveActiveAccompanimentLink();
 
     SongLibrary& library_;
     PracticeEngine engine_;
@@ -140,6 +153,11 @@ private:
 
     PracticeBookmarkStore bookmarks_;
     QString bookmarksFilePath_;
+    AccompanimentPlayer* accompanimentPlayer_ = nullptr;
+    AccompanimentLinkStore accompanimentLinks_;
+    QString accompanimentLinksPath_;
+    int accompanimentOutputSr_ = 48000;
+    int audioAccVolPct_ = 80;
     SheetOverlayConfig overlayCfg_{};
     std::vector<MeasureHeatmapCell> activeHeatmap_;
     bool heatmapFromRecording_ = false;

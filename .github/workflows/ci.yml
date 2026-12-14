@@ -54,7 +54,10 @@ jobs:
           $stage = "release_stage\PianoStudio-win64"
           New-Item -ItemType Directory -Path $stage, "$stage\songs", "$stage\recordings", "$stage\soundfonts" -Force | Out-Null
           Copy-Item -Path "dist_qt\*" -Destination $stage -Recurse -Force
-          Copy-Item -Path "LICENSE", "README.md" -Destination $stage -Force
+          if (-not (Test-Path "$stage\SoundTouch.dll")) {
+            throw "SoundTouch.dll (LGPLv2.1 dynamic library) missing from MSVC release stage!"
+          }
+          Copy-Item -Path "LICENSE", "THIRD_PARTY_LICENSES.md", "README.md" -Destination $stage -Force
           Copy-Item -Path "soundfonts\README.txt" -Destination "$stage\soundfonts\" -Force
           $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "ci" }
           Compress-Archive -Path $stage -DestinationPath "PianoStudio-$tag-win64.zip" -CompressionLevel Optimal
@@ -90,6 +93,7 @@ jobs:
         run: |
           cmake -S . -B build_qt -G Ninja -DCMAKE_BUILD_TYPE=Release -DPIANOSTUDIO_BUILD_TESTS=ON
           cmake --build build_qt --parallel
+          test -f dist_qt/SoundTouch.dll || (echo "ERROR: dist_qt/SoundTouch.dll missing!" && exit 1)
           ctest --test-dir build_qt --output-on-failure
 
   release:

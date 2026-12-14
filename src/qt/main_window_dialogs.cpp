@@ -136,6 +136,24 @@ void PianoMainWindow::openQuickScoreImport() {
     }
 }
 
+void PianoMainWindow::openAudioAccompanimentDialog() {
+    if (!waterfallPage_) return;
+    waterfallPage_->pauseAndRelease();
+    QString filePath = QFileDialog::getOpenFileName(
+        this,
+        QStringLiteral("导入原曲 / 人声伴奏轨"),
+        QString(),
+        QStringLiteral("音频伴奏文件 (*.wav *.flac *.mp3 *.ogg);;所有文件 (*.*)"));
+    if (filePath.isEmpty()) return;
+    waterfallPage_->setOutputSampleRate(audio_.sampleRate());
+    if (waterfallPage_->loadAudioAccompaniment(filePath)) {
+        if (clipsNotesDrawer_ && overlayDrawer_ && overlayDrawer_->isOpen() &&
+            overlayDrawer_->currentContent() == clipsNotesDrawer_) {
+            waterfallPage_->syncClipsNotesDrawer(clipsNotesDrawer_);
+        }
+    }
+}
+
 void PianoMainWindow::openRecordingsLibrary() {
     auto metro = audio_.getMetronomeState();
     RecordingsDialog dlg(recorder_, songLibrary_, recordingsDirPath(), metro.bpm, theme_, this);
