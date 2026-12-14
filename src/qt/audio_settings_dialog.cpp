@@ -1,4 +1,5 @@
 #include "audio_settings_dialog.h"
+#include "toggle_switch.h"
 
 #include <QAbstractItemView>
 #include <QComboBox>
@@ -21,6 +22,7 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
                                          PianoSynthEngine& synth,
                                          MidiInputManager& midi,
                                          UiTheme theme,
+                                         bool waterfallGpuEnabled,
                                          QWidget* parent)
     : QDialog(parent), audio_(audio), synth_(synth), midi_(midi), theme_(theme) {
     setWindowTitle(QStringLiteral("音频、驱动与乐器设置"));
@@ -149,6 +151,23 @@ AudioSettingsDialog::AudioSettingsDialog(AudioEngine& audio,
     exprRow->addSpacing(8);
     exprRow->addWidget(transposeCombo_, 1);
     form2->addRow(QStringLiteral("触键与移调"), exprRow);
+
+    auto* gpuRow = new QHBoxLayout();
+    gpuWaterfallSwitch_ = new ToggleSwitch(card2);
+    gpuWaterfallSwitch_->setIsToggled(waterfallGpuEnabled);
+    auto* gpuHintLbl = new QLabel(QStringLiteral("开启 OpenGL GPU 硬件加速（老旧核显/驱动异常可一键回退 CPU 渲染）"), card2);
+    gpuHintLbl->setProperty("muted", true);
+    gpuHintLbl->setWordWrap(true);
+    gpuRow->addWidget(gpuWaterfallSwitch_);
+    gpuRow->addSpacing(8);
+    gpuRow->addWidget(gpuHintLbl, 1);
+    form2->addRow(QStringLiteral("瀑布流 GPU 加速"), gpuRow);
+    connect(gpuWaterfallSwitch_, &ToggleSwitch::toggled, this, [this](bool on) {
+        if (syncing_) return;
+        emit waterfallGpuToggled(on);
+        emit settingsChanged(on ? QStringLiteral("瀑布流已切换为 GPU 硬件加速渲染（OpenGL）")
+                                : QStringLiteral("瀑布流已回退为 CPU 兼容渲染（QPainter）"));
+    });
 
     root->addWidget(card2);
 

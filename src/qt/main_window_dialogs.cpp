@@ -259,8 +259,13 @@ void PianoMainWindow::playSavedRecordingFile(const QString& midiPath) {
 }
 
 void PianoMainWindow::openAudioSettings() {
-    AudioSettingsDialog dlg(audio_, synth_, midi_, theme_, this);
+    AudioSettingsDialog dlg(audio_, synth_, midi_, theme_, waterfallGpuEnabled_, this);
     connect(&dlg, &AudioSettingsDialog::soundFontRequested, this, &PianoMainWindow::openSoundFontDialog);
+    connect(&dlg, &AudioSettingsDialog::waterfallGpuToggled, this, [this](bool enabled) {
+        waterfallGpuEnabled_ = enabled;
+        if (waterfallPage_) waterfallPage_->setGpuAccelerationEnabled(enabled);
+        saveUserSettings();
+    });
     connect(&dlg, &AudioSettingsDialog::settingsChanged, this, [this](const QString& msg) {
         showNotice(msg);
         updateTopStatusButtons();

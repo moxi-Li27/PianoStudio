@@ -15,6 +15,8 @@ class QSlider;
 
 namespace piano::qtui {
 
+class ToggleSwitch;
+
 class AudioSettingsDialog : public QDialog {
     Q_OBJECT
 public:
@@ -22,6 +24,7 @@ public:
                         PianoSynthEngine& synth,
                         MidiInputManager& midi,
                         UiTheme theme,
+                        bool waterfallGpuEnabled = true,
                         QWidget* parent = nullptr);
 
     void refreshDevices();
@@ -29,6 +32,7 @@ public:
 signals:
     void soundFontRequested();
     void settingsChanged(const QString& message);
+    void waterfallGpuToggled(bool enabled);
 
 private:
     void populateAudioDevices();
@@ -59,6 +63,7 @@ private:
     QLabel* reverbValLbl_ = nullptr;
     QComboBox* velCurveCombo_ = nullptr;
     QComboBox* transposeCombo_ = nullptr;
+    ToggleSwitch* gpuWaterfallSwitch_ = nullptr;
 
     std::vector<AudioDeviceInfo> cachedOutputs_;
     std::vector<AudioDeviceInfo> cachedCaptures_;

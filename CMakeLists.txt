@@ -86,8 +86,8 @@ if(PIANOSTUDIO_BUILD_APP)
     set(CMAKE_AUTORCC ON)
     set(CMAKE_AUTOUIC ON)
 
-    find_package(QT NAMES Qt6 REQUIRED COMPONENTS Widgets Svg)
-    find_package(Qt6 REQUIRED COMPONENTS Widgets Svg)
+    find_package(QT NAMES Qt6 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets)
+    find_package(Qt6 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets)
 
     set(QT_UI_SOURCES
         src/qt/theme_tokens.h
@@ -116,6 +116,13 @@ if(PIANOSTUDIO_BUILD_APP)
         src/qt/recordings_dialog.cpp
         src/qt/practice_stats_dialog.h
         src/qt/practice_stats_dialog.cpp
+        src/qt/waterfall_scene.h
+        src/qt/course_drawer_dialog.h
+        src/qt/course_drawer_dialog.cpp
+        src/qt/waterfall_cpu_canvas.h
+        src/qt/waterfall_cpu_canvas.cpp
+        src/qt/waterfall_gpu_canvas.h
+        src/qt/waterfall_gpu_canvas.cpp
         src/qt/waterfall_page.h
         src/qt/waterfall_page.cpp
         src/qt/audio_settings_dialog.h
@@ -149,6 +156,8 @@ if(PIANOSTUDIO_BUILD_APP)
         piano_core
         Qt6::Widgets
         Qt6::Svg
+        Qt6::OpenGL
+        Qt6::OpenGLWidgets
         shell32
         dwmapi
     )

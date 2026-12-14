@@ -43,6 +43,7 @@ void PianoMainWindow::saveUserSettings() {
     s.setValue("showNoteLabels", showNoteLabels_);
     s.setValue("showSolfege", showSolfege_);
     s.setValue("animationsEnabled", animationsEnabled_);
+    s.setValue("waterfallGpuEnabled", waterfallGpuEnabled_);
     s.setValue("selectedScaleIndex", selectedScaleIndex_);
     s.setValue("pcKeyBaseMidi", pcKeyBaseMidi_);
     s.setValue("pcKeyLayout", static_cast<int>(pcKeyLayout_));
@@ -129,9 +130,10 @@ void PianoMainWindow::loadUserSettings() {
         keyboardToggleBtn_->style()->polish(keyboardToggleBtn_);
     }
 
-    showNoteLabels_    = s.value("showNoteLabels", true).toBool();
-    showSolfege_       = s.value("showSolfege", false).toBool();
-    animationsEnabled_ = s.value("animationsEnabled", true).toBool();
+    showNoteLabels_      = s.value("showNoteLabels", true).toBool();
+    showSolfege_         = s.value("showSolfege", false).toBool();
+    animationsEnabled_   = s.value("animationsEnabled", true).toBool();
+    waterfallGpuEnabled_ = s.value("waterfallGpuEnabled", true).toBool();
     if (labelsSwitch_)  labelsSwitch_->setIsToggled(showNoteLabels_);
     if (solfegeSwitch_) solfegeSwitch_->setIsToggled(showSolfege_);
     if (animSwitch_)    animSwitch_->setIsToggled(animationsEnabled_);
@@ -148,6 +150,7 @@ void PianoMainWindow::loadUserSettings() {
     if (waterfallPage_) {
         waterfallPage_->setShowSolfege(showSolfege_);
         waterfallPage_->setAnimationsEnabled(animationsEnabled_);
+        waterfallPage_->setGpuAccelerationEnabled(waterfallGpuEnabled_);
     }
 
     int scaleIdx = s.value("selectedScaleIndex", 0).toInt();

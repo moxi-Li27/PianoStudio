@@ -100,6 +100,7 @@ private:
     bool showNoteLabels_ = true;
     bool showSolfege_ = false;
     bool animationsEnabled_ = true;
+    bool waterfallGpuEnabled_ = true;
     bool keyboardVisible_ = true;
     bool pcKeyPlayEnabled_ = false;
     PcKeyLayout pcKeyLayout_ = PcKeyLayout::ThreeRow21;
