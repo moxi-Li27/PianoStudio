@@ -109,6 +109,7 @@ void PianoSynthEngine::StereoReverb::process(float inL, float inR, float& outL, 
 PianoSynthEngine::PianoSynthEngine() {
     reverb_.init(44100);
     reverbSampleRate_ = 44100;
+    setVelocityCurveProfile(VelocityCurveProfile::fromPreset(VelocityPreset::Normal));
 }
 
 PianoSynthEngine::~PianoSynthEngine() {
@@ -226,15 +227,52 @@ bool PianoSynthEngine::loadSoundFont(const std::wstring& filePath, std::wstring&
     return true;
 }
 
-float PianoSynthEngine::applyVelocityCurve(uint8_t velocity) const {
-    float x = std::clamp(static_cast<float>(velocity) / 127.0f, 0.02f, 1.0f);
-    auto curve = static_cast<VelocityCurve>(velocityCurve_.load(std::memory_order_relaxed));
-    switch (curve) {
-        case VelocityCurve::Light:  return std::pow(x, 0.72f);
-        case VelocityCurve::Heavy:  return std::pow(x, 1.45f);
-        case VelocityCurve::Normal:
-        default:                    return std::pow(x, 1.05f);
+void PianoSynthEngine::setVelocityCurve(VelocityCurve curve) {
+    velocityCurve_.store(static_cast<int>(curve), std::memory_order_relaxed);
+    VelocityPreset p = VelocityPreset::Normal;
+    if (curve == VelocityCurve::Light) p = VelocityPreset::Light;
+    else if (curve == VelocityCurve::Heavy) p = VelocityPreset::Heavy;
+    setVelocityCurveProfile(VelocityCurveProfile::fromPreset(p));
+}
+
+void PianoSynthEngine::setVelocityCurveProfile(const VelocityCurveProfile& profile) {
+    VelocityCurveProfile clamped = profile;
+    clamped.clampControlPoints();
+    auto lut = clamped.buildLut();
+    for (size_t i = 0; i < 128; ++i) {
+        velocityLut_[i].store(lut[i], std::memory_order_relaxed);
     }
+    if (clamped.preset == VelocityPreset::Light) {
+        velocityCurve_.store(static_cast<int>(VelocityCurve::Light), std::memory_order_relaxed);
+    } else if (clamped.preset == VelocityPreset::Heavy) {
+        velocityCurve_.store(static_cast<int>(VelocityCurve::Heavy), std::memory_order_relaxed);
+    } else {
+        velocityCurve_.store(static_cast<int>(VelocityCurve::Normal), std::memory_order_relaxed);
+    }
+    std::lock_guard<std::mutex> lock(curveProfileMutex_);
+    curveProfile_ = clamped;
+}
+
+VelocityCurveProfile PianoSynthEngine::velocityCurveProfile() const {
+    std::lock_guard<std::mutex> lock(curveProfileMutex_);
+    return curveProfile_;
+}
+
+PedalState PianoSynthEngine::pedalState() const {
+    PedalState st{};
+    st.damperCc = damperCcSnapshot_.load(std::memory_order_relaxed);
+    st.sostenutoCc = sostenutoCcSnapshot_.load(std::memory_order_relaxed);
+    st.softCc = softCcSnapshot_.load(std::memory_order_relaxed);
+    return st;
+}
+
+uint8_t PianoSynthEngine::mapVelocityLockFree(uint8_t rawVelocity) const {
+    return velocityLut_[rawVelocity & 0x7Fu].load(std::memory_order_relaxed);
+}
+
+float PianoSynthEngine::applyVelocityCurve(uint8_t velocity) const {
+    uint8_t mapped = mapVelocityLockFree(velocity);
+    return std::clamp(static_cast<float>(mapped) / 127.0f, 0.02f, 1.0f);
 }
 
 int PianoSynthEngine::allocateVoice() {
@@ -262,7 +300,10 @@ void PianoSynthEngine::triggerNoteOn(uint8_t rawNote, uint8_t velocity, const Sf
     int sr = sampleRate_.load(std::memory_order_relaxed);
     int tr = transpose_.load(std::memory_order_relaxed);
     int note = std::clamp(static_cast<int>(rawNote) + tr, 0, 127);
-    float velGain = applyVelocityCurve(velocity);
+    uint8_t mappedVel = mapVelocityLockFree(velocity);
+    float velGain = std::clamp(static_cast<float>(mappedVel) / 127.0f, 0.02f, 1.0f);
+    float softGain = pedals_.softGainFactor();
+    float softBright = pedals_.softBrightnessFactor();
 
     // Softly re-trigger if exact same rawNote is already sounding to avoid muddiness
     for (auto& v : voices_) {
@@ -270,19 +311,21 @@ void PianoSynthEngine::triggerNoteOn(uint8_t rawNote, uint8_t velocity, const Sf
             v.stage = Voice::EnvStage::QuickKill;
             v.held = false;
             v.sustained = false;
+            v.sostenuto = false;
         }
     }
 
     if (bank && !bank->zones.empty()) {
         int matched = 0;
         for (const auto& z : bank->zones) {
-            if (note >= z.keyLo && note <= z.keyHi && velocity >= z.velLo && velocity <= z.velHi) {
+            if (note >= z.keyLo && note <= z.keyHi && mappedVel >= z.velLo && mappedVel <= z.velHi) {
                 int idx = allocateVoice();
                 auto& v = voices_[idx];
                 v = Voice{};
                 v.active = true;
                 v.held = true;
                 v.sustained = false;
+                v.sostenuto = false;
                 v.useSf2 = true;
                 v.midiNote = static_cast<uint8_t>(note);
                 v.rawNote = rawNote;
@@ -295,16 +338,16 @@ void PianoSynthEngine::triggerNoteOn(uint8_t rawNote, uint8_t velocity, const Sf
                 v.sampleStep = (static_cast<double>(z.sampleRate) / static_cast<double>(sr))
                              * std::pow(2.0, semitones / 12.0);
 
-                // Velocity-sensitive warm lowpass filter (soft touch = mellow felt, loud touch = open bright)
-                float brightCutoff = 1400.0f + velGain * velGain * 14000.0f;
+                // Velocity + Una Corda (CC67) sensitive warmth lowpass filter
+                float brightCutoff = (1400.0f + velGain * velGain * 14000.0f) * softBright;
                 float rc = 1.0f / (kTwoPi * std::min(brightCutoff, static_cast<float>(sr) * 0.45f));
                 float dt = 1.0f / static_cast<float>(sr);
-                v.lpCoeff = std::clamp(dt / (rc + dt), 0.08f, 1.0f);
+                v.lpCoeff = std::clamp(dt / (rc + dt), 0.06f, 1.0f);
                 v.lpState = 0.0f;
 
-                // Stereo pan law
+                // Stereo pan law + Una Corda softening
                 float panAngle = (z.pan * 0.5f + 0.5f) * (kPi * 0.5f);
-                float baseGain = velGain * z.attenuationGain * 0.88f;
+                float baseGain = velGain * softGain * z.attenuationGain * 0.88f;
                 v.gainL = baseGain * std::cos(panAngle);
                 v.gainR = baseGain * std::sin(panAngle);
 
@@ -313,9 +356,10 @@ void PianoSynthEngine::triggerNoteOn(uint8_t rawNote, uint8_t velocity, const Sf
                 v.attackRate = 1.0f / std::max(1.0f, z.attackSec * static_cast<float>(sr));
                 v.decayCoeff = std::exp(-4.6f / std::max(0.05f, z.decaySec * static_cast<float>(sr)));
                 v.sustainLevel = z.sustainLevel;
-                v.releaseCoeff = std::exp(-6.2f / std::max(0.06f, z.releaseSec * static_cast<float>(sr)));
+                v.dryReleaseSec = std::clamp(z.releaseSec, 0.08f, 2.5f);
+                v.releaseCoeff = std::exp(-6.2f / std::max(0.06f, v.dryReleaseSec * static_cast<float>(sr)));
 
-                if (++matched >= 4) break; // safety cap per keypress (stereo = 2)
+                if (++matched >= 4) break;
             }
         }
         if (matched > 0) return;
@@ -337,7 +381,7 @@ void PianoSynthEngine::triggerNoteOn(uint8_t rawNote, uint8_t velocity, const Sf
     auto timbre = static_cast<BuiltinTimbre>(builtinTimbre_.load(std::memory_order_relaxed));
     double freq = 440.0 * std::pow(2.0, (static_cast<double>(note) - 69.0) / 12.0);
     float pitchFactor = std::clamp(static_cast<float>(note - 21) / 87.0f, 0.0f, 1.0f);
-    float bright = 0.35f + 0.65f * velGain;
+    float bright = (0.35f + 0.65f * velGain) * softBright;
 
     v.numPartials = 0;
     float ampSum = 0.0f;
@@ -423,37 +467,100 @@ void PianoSynthEngine::triggerNoteOn(uint8_t rawNote, uint8_t velocity, const Sf
     // Stereo positioning from player's seat: bass left (-0.38) to treble right (+0.38)
     float pan = (pitchFactor - 0.5f) * 0.76f;
     float panAngle = (pan * 0.5f + 0.5f) * (kPi * 0.5f);
-    float gain = (timbre == BuiltinTimbre::ConcertOrgan ? (0.24f + 0.14f * velGain) : (velGain * 0.42f));
+    float gain = (timbre == BuiltinTimbre::ConcertOrgan ? (0.24f + 0.14f * velGain) : (velGain * 0.42f)) * softGain;
     v.gainL = gain * std::cos(panAngle);
     v.gainR = gain * std::sin(panAngle);
+    v.dryReleaseSec = (timbre == BuiltinTimbre::ConcertOrgan) ? 0.16f
+                    : (timbre == BuiltinTimbre::ElectricPiano ? 0.34f : 0.28f);
 
     v.stage = Voice::EnvStage::Attack;
     v.env = 0.0f;
 }
 
 void PianoSynthEngine::triggerNoteOff(uint8_t rawNote) {
+    const int sr = sampleRate_.load(std::memory_order_relaxed);
+    const float d01 = pedals_.damperLevel01();
     for (auto& v : voices_) {
         if (v.active && v.rawNote == rawNote && v.held) {
             v.held = false;
-            if (sustainDown_) {
+            if (v.sostenuto) {
+                // Held cleanly by Sostenuto pedal (CC66)
+                continue;
+            }
+            if (pedals_.isFullSustain()) {
                 v.sustained = true;
+            } else if (d01 > 0.01f) {
+                // Continuous Half-Pedal (CC64): smooth partial-damper decay
+                v.sustained = true;
+                float effRel = PedalState::halfPedalReleaseSec(v.dryReleaseSec, d01);
+                v.releaseCoeff = std::exp(-6.2f / std::max(0.06f, effRel * static_cast<float>(sr)));
+                v.stage = Voice::EnvStage::Release;
             } else {
+                v.releaseCoeff = std::exp(-6.2f / std::max(0.06f, v.dryReleaseSec * static_cast<float>(sr)));
                 v.stage = Voice::EnvStage::Release;
             }
         }
     }
 }
 
-void PianoSynthEngine::triggerSustain(bool down) {
-    sustainDown_ = down;
-    if (!down) {
+void PianoSynthEngine::triggerDamperPedal(uint8_t ccVal) {
+    const int sr = sampleRate_.load(std::memory_order_relaxed);
+    pedals_.damperCc = ccVal;
+    damperCcSnapshot_.store(ccVal, std::memory_order_relaxed);
+    const float d01 = pedals_.damperLevel01();
+
+    for (auto& v : voices_) {
+        if (!v.active || v.held || v.sostenuto || !v.sustained) continue;
+        if (d01 <= 0.01f) {
+            v.sustained = false;
+            v.releaseCoeff = std::exp(-6.2f / std::max(0.06f, v.dryReleaseSec * static_cast<float>(sr)));
+            v.stage = Voice::EnvStage::Release;
+        } else if (d01 < 0.90f) {
+            float effRel = PedalState::halfPedalReleaseSec(v.dryReleaseSec, d01);
+            v.releaseCoeff = std::exp(-6.2f / std::max(0.06f, effRel * static_cast<float>(sr)));
+            v.stage = Voice::EnvStage::Release;
+        } else if (v.stage == Voice::EnvStage::Release) {
+            // Re-caught by pressing pedal down again (catch-pedal resonance)
+            v.stage = Voice::EnvStage::Decay;
+        }
+    }
+}
+
+void PianoSynthEngine::triggerSostenutoPedal(uint8_t ccVal) {
+    const int sr = sampleRate_.load(std::memory_order_relaxed);
+    const bool wasDown = pedals_.isSostenutoDown();
+    pedals_.sostenutoCc = ccVal;
+    sostenutoCcSnapshot_.store(ccVal, std::memory_order_relaxed);
+    const bool nowDown = pedals_.isSostenutoDown();
+
+    if (!wasDown && nowDown) {
+        // Latch ONLY voices currently physically held by fingers at the moment CC66 engages
         for (auto& v : voices_) {
-            if (v.active && !v.held && v.sustained) {
-                v.sustained = false;
-                v.stage = Voice::EnvStage::Release;
+            if (v.active && v.held) {
+                v.sostenuto = true;
+            }
+        }
+    } else if (wasDown && !nowDown) {
+        const float d01 = pedals_.damperLevel01();
+        for (auto& v : voices_) {
+            if (!v.active || !v.sostenuto) continue;
+            v.sostenuto = false;
+            if (!v.held) {
+                if (pedals_.isFullSustain()) {
+                    v.sustained = true;
+                } else {
+                    float effRel = PedalState::halfPedalReleaseSec(v.dryReleaseSec, d01);
+                    v.releaseCoeff = std::exp(-6.2f / std::max(0.06f, effRel * static_cast<float>(sr)));
+                    v.stage = Voice::EnvStage::Release;
+                }
             }
         }
     }
+}
+
+void PianoSynthEngine::triggerSoftPedal(uint8_t ccVal) {
+    pedals_.softCc = ccVal;
+    softCcSnapshot_.store(ccVal, std::memory_order_relaxed);
 }
 
 void PianoSynthEngine::processPendingCommands(const Sf2Bank* bank) {
@@ -470,18 +577,28 @@ void PianoSynthEngine::processPendingCommands(const Sf2Bank* bank) {
             triggerNoteOff(cmd.d1);
         } else if (cmd.type == 3) {
             if (cmd.d1 == 64) {
-                triggerSustain(cmd.d2 >= 64);
+                triggerDamperPedal(cmd.d2);
+            } else if (cmd.d1 == 66) {
+                triggerSostenutoPedal(cmd.d2);
+            } else if (cmd.d1 == 67) {
+                triggerSoftPedal(cmd.d2);
             } else if (cmd.d1 == 120 || cmd.d1 == 123) {
                 for (auto& v : voices_) {
                     if (v.active) v.stage = Voice::EnvStage::QuickKill;
                 }
-                sustainDown_ = false;
+                pedals_ = PedalState{};
+                damperCcSnapshot_.store(0, std::memory_order_relaxed);
+                sostenutoCcSnapshot_.store(0, std::memory_order_relaxed);
+                softCcSnapshot_.store(0, std::memory_order_relaxed);
             }
         } else if (cmd.type == 4) {
             for (auto& v : voices_) {
                 if (v.active) v.stage = Voice::EnvStage::QuickKill;
             }
-            sustainDown_ = false;
+            pedals_ = PedalState{};
+            damperCcSnapshot_.store(0, std::memory_order_relaxed);
+            sostenutoCcSnapshot_.store(0, std::memory_order_relaxed);
+            softCcSnapshot_.store(0, std::memory_order_relaxed);
         }
     }
 }

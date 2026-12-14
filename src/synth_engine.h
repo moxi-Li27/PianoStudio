@@ -1,5 +1,7 @@
 #pragma once
 
+#include "hardware_expression.h"
+
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -101,12 +103,15 @@ public:
     void setMasterVolume(float volume) override { masterVolume_.store(volume, std::memory_order_relaxed); }
     void setReverbAmount(float amount) override { reverbAmount_.store(amount, std::memory_order_relaxed); }
     void setTranspose(int semitones) override { transpose_.store(semitones, std::memory_order_relaxed); }
-    void setVelocityCurve(VelocityCurve curve) override { velocityCurve_.store(static_cast<int>(curve), std::memory_order_relaxed); }
+    void setVelocityCurve(VelocityCurve curve) override;
+    void setVelocityCurveProfile(const VelocityCurveProfile& profile);
+    VelocityCurveProfile velocityCurveProfile() const;
 
     float masterVolume() const { return masterVolume_.load(std::memory_order_relaxed); }
     float reverbAmount() const { return reverbAmount_.load(std::memory_order_relaxed); }
     int transpose() const { return transpose_.load(std::memory_order_relaxed); }
     VelocityCurve velocityCurve() const { return static_cast<VelocityCurve>(velocityCurve_.load(std::memory_order_relaxed)); }
+    PedalState pedalState() const;
 
     std::wstring activeSoundName() const override;
     int activeVoiceCount() const override { return activeVoices_.load(std::memory_order_relaxed); }
@@ -126,11 +131,13 @@ private:
         bool active = false;
         bool held = false;
         bool sustained = false;
+        bool sostenuto = false;
         bool useSf2 = false;
         uint8_t midiNote = 60;
         uint8_t rawNote = 60; // before transpose
         float gainL = 0.0f;
         float gainR = 0.0f;
+        float dryReleaseSec = 0.28f;
         uint64_t age = 0;
 
         // Envelope
@@ -195,8 +202,11 @@ private:
     void processPendingCommands(const Sf2Bank* bank);
     void triggerNoteOn(uint8_t rawNote, uint8_t velocity, const Sf2Bank* bank);
     void triggerNoteOff(uint8_t rawNote);
-    void triggerSustain(bool down);
+    void triggerDamperPedal(uint8_t ccVal);
+    void triggerSostenutoPedal(uint8_t ccVal);
+    void triggerSoftPedal(uint8_t ccVal);
     int allocateVoice();
+    uint8_t mapVelocityLockFree(uint8_t rawVelocity) const;
     float applyVelocityCurve(uint8_t velocity) const;
     void swapActiveBank(std::unique_ptr<Sf2Bank> nextBank);
     void reclaimRetiredBanksLocked();
@@ -208,6 +218,14 @@ private:
     std::atomic<int> velocityCurve_{static_cast<int>(VelocityCurve::Normal)};
     std::atomic<int> builtinTimbre_{static_cast<int>(BuiltinTimbre::WarmGrand)};
     std::atomic<int> activeVoices_{0};
+
+    // Lock-free 128-byte velocity curve LUT (written by UI, read O(1) on audio thread)
+    mutable std::mutex curveProfileMutex_;
+    VelocityCurveProfile curveProfile_{ VelocityCurveProfile::fromPreset(VelocityPreset::Normal) };
+    std::array<std::atomic<uint8_t>, 128> velocityLut_{};
+    std::atomic<uint8_t> damperCcSnapshot_{0};
+    std::atomic<uint8_t> sostenutoCcSnapshot_{0};
+    std::atomic<uint8_t> softCcSnapshot_{0};
 
     // Lock-free command ring buffer (MIDI thread + UI thread -> audio thread)
     std::mutex pushMutex_;
@@ -230,7 +248,7 @@ private:
 
     // Audio-thread-only state
     std::array<Voice, kMaxVoices> voices_{};
-    bool sustainDown_ = false;
+    PedalState pedals_{};
     uint64_t voiceCounter_ = 0;
     StereoReverb reverb_;
     int reverbSampleRate_ = 0;

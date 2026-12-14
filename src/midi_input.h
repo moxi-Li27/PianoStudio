@@ -1,5 +1,7 @@
 #pragma once
 
+#include "hardware_expression.h"
+
 #include <windows.h>
 #include <mmsystem.h>
 
@@ -68,6 +70,7 @@ public:
     // Thread-safe snapshot for UI rendering
     void getKeyStates(std::array<KeyVisualState, 128>& outStates, bool& outSustainPedal,
                       float& outLeftVelAvg, float& outRightVelAvg) const;
+    PedalState getPedalState() const;
 
     // Optional MIDI Output to connected hardware piano (for playback & accompaniment)
     bool openPreferredOutput();
@@ -101,6 +104,7 @@ private:
     mutable std::mutex stateMutex_;
     std::array<KeyVisualState, 128> keys_{};
     bool sustainPedal_ = false;
+    PedalState pedals_{};
     float leftVelSmooth_ = 0.0f;
     float rightVelSmooth_ = 0.0f;
 };

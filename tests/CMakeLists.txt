@@ -12,6 +12,7 @@ if(NOT GTest_FOUND)
 endif()
 
 add_executable(piano_core_tests
+    test_hardware_expression.cpp
     test_music_theory.cpp
     test_song_library.cpp
     test_synth_engine.cpp

@@ -27,6 +27,8 @@ endif()
 # Pure C++20 Qt-Free Core Engine Library (shared by App and Unit Tests)
 # ============================================================================
 add_library(piano_core STATIC
+    src/hardware_expression.h
+    src/hardware_expression.cpp
     src/music_theory.h
     src/music_theory.cpp
     src/midi_input.h

@@ -257,6 +257,7 @@ void MidiInputManager::releaseAllNotes() {
         k.fromPlayback = false;
     }
     sustainPedal_ = false;
+    pedals_ = PedalState{};
     leftVelSmooth_ = 0.0f;
     rightVelSmooth_ = 0.0f;
 }
@@ -294,7 +295,8 @@ void MidiInputManager::updateVisualState(uint8_t status, uint8_t d1, uint8_t d2,
             }
         }
     } else if (type == 0xB0 && d1 == 64) {
-        bool down = (d2 >= 64);
+        pedals_.damperCc = d2;
+        bool down = (pedals_.damperLevel01() > 0.05f);
         sustainPedal_ = down;
         if (!down) {
             for (auto& k : keys_) {
@@ -305,6 +307,10 @@ void MidiInputManager::updateVisualState(uint8_t status, uint8_t d1, uint8_t d2,
                 }
             }
         }
+    } else if (type == 0xB0 && d1 == 66) {
+        pedals_.sostenutoCc = d2;
+    } else if (type == 0xB0 && d1 == 67) {
+        pedals_.softCc = d2;
     } else if (type == 0xB0 && (d1 == 120 || d1 == 123)) {
         for (auto& k : keys_) {
             k.pressed = false;
@@ -322,6 +328,11 @@ void MidiInputManager::getKeyStates(std::array<KeyVisualState, 128>& outStates, 
     outSustainPedal = sustainPedal_;
     outLeftVelAvg = leftVelSmooth_;
     outRightVelAvg = rightVelSmooth_;
+}
+
+PedalState MidiInputManager::getPedalState() const {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    return pedals_;
 }
 
 bool MidiInputManager::openPreferredOutput() {
