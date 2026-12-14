@@ -100,12 +100,16 @@ if(PIANOSTUDIO_BUILD_APP)
         src/qt/grand_staff_widget.cpp
         src/qt/piano_keyboard_widget.h
         src/qt/piano_keyboard_widget.cpp
+        src/qt/drill_staff_widget.h
         src/qt/sight_reading_page.h
         src/qt/sight_reading_page.cpp
         src/qt/theory_guide_page.h
         src/qt/theory_guide_page.cpp
+        src/qt/sheet_layout_engine.h
+        src/qt/sheet_layout_engine.cpp
         src/qt/sheet_music_widget.h
         src/qt/sheet_music_widget.cpp
+        src/qt/sheet_engraving.cpp
         src/qt/score_import_dialog.h
         src/qt/score_import_dialog.cpp
         src/qt/recordings_dialog.h
@@ -116,8 +120,12 @@ if(PIANOSTUDIO_BUILD_APP)
         src/qt/waterfall_page.cpp
         src/qt/audio_settings_dialog.h
         src/qt/audio_settings_dialog.cpp
+        src/qt/velocity_meter_widget.h
         src/qt/main_window.h
         src/qt/main_window.cpp
+        src/qt/main_window_dialogs.cpp
+        src/qt/main_window_input.cpp
+        src/qt/main_window_settings.cpp
         src/qt/main_qt.cpp
     )
 
