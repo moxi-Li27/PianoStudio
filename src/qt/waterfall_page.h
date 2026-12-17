@@ -161,7 +161,7 @@ private:
     SheetOverlayConfig overlayCfg_{};
     std::vector<MeasureHeatmapCell> activeHeatmap_;
     bool heatmapFromRecording_ = false;
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     bool isActivePage_ = false;
     bool showSolfege_ = false;
     bool animationsEnabled_ = true;

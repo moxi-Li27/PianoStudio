@@ -1,7 +1,9 @@
 #pragma once
 
+#include "theme_chrome.h"
 #include "theme_tokens.h"
 
+#include <QFont>
 #include <QPainter>
 #include <QWidget>
 
@@ -16,9 +18,14 @@ public:
     VelocityMeterWidget(const QString& label, bool isLeft, QWidget* parent = nullptr)
         : QWidget(parent), label_(label), isLeft_(isLeft) {
         setFixedHeight(20);
+        font_ = chrome::readoutFont(themeSpec(theme_), 11, QFont::DemiBold);
     }
 
-    void setTheme(UiTheme t) { theme_ = t; update(); }
+    void setTheme(UiTheme t) {
+        theme_ = t;
+        font_ = chrome::readoutFont(themeSpec(theme_), 11, QFont::DemiBold);
+        update();
+    }
     void updateLevel(float target01, float dt) {
         if (target01 > level_) {
             level_ += (target01 - level_) * (1.0f - std::exp(-dt * 28.0f));
@@ -42,23 +49,23 @@ protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
-        const auto pal = getPalette(theme_);
+        const ThemeSpec& pal = themeSpec(theme_);
         QColor barCol = isLeft_ ? pal.handLeft : pal.handRight;
 
-        p.setFont(QFont("Microsoft YaHei UI", 8, QFont::DemiBold));
+        p.setFont(font_);
         p.setPen(barCol);
         p.drawText(QRectF(0, 0, 52, height()), Qt::AlignLeft | Qt::AlignVCenter, label_);
 
         QRectF track(56, 5, std::max(20, width() - 60), height() - 10);
         p.setPen(QPen(pal.borderHairline, 0.8));
         p.setBrush(pal.bgControl);
-        p.drawRoundedRect(track, 4, 4);
+        p.drawRoundedRect(track, pal.radiusControl, pal.radiusControl);
 
         if (level_ > 0.005f) {
             QRectF fill(track.left(), track.top(), track.width() * std::clamp(level_, 0.0f, 1.0f), track.height());
             p.setPen(Qt::NoPen);
             p.setBrush(barCol);
-            p.drawRoundedRect(fill, 4, 4);
+            p.drawRoundedRect(fill, pal.radiusControl, pal.radiusControl);
         }
         if (peak_ > 0.02f) {
             double px = track.left() + track.width() * std::clamp(peak_, 0.0f, 1.0f);
@@ -71,7 +78,8 @@ protected:
 private:
     QString label_;
     bool isLeft_ = true;
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
+    QFont font_;
     float level_ = 0.0f;
     float peak_ = 0.0f;
     float holdSec_ = 0.0f;

@@ -83,3 +83,36 @@
 > 说明：
 > - 对比改造前基线（`Avg 3.096 ms` / `P99 4.083 ms`），GPU 硬件加速版本在 2,000 音符满载场景下平均帧耗时降至 **`1.037 ms`**（开标签）/ **`0.614 ms`**（关标签），P99 降至 **`1.694 ms`** / **`1.162 ms`**，远低于 `120fps (8.33 ms)` 预算，且 300 帧进程 CPU 耗时下降 **`63%–70%`**。
 > - 渲染后端选型说明：Qt 6 的 `<rhi/qrhi.h>` 目前仍归属 `Qt6::GuiPrivate` 且需额外安装 `Qt6::ShaderTools` (`qsb`)；为严格遵守 Phase 1A 确立的“零 Qt 私有模块 ABI 绑定”红线，采用 100% 公共 API 的 `QOpenGLWidget` + 单 Draw Call 批处理解析圆角 SDF 着色器 + `QStaticText` 预排版缓存实现 GPU 加速，并在「音频与高级设置」提供一键回退 CPU 渲染开关（`settings.ini` 持久化 + OpenGL 初始化失败自动回退）。
+
+---
+
+## 6. 四主题视觉重设计复测（ThemeSpec / 工业黑白）
+
+> **采集日期**：2026-12-14
+>
+> **测试硬件/环境**：Windows 11 x64（Ryzen 9 8945HX / 32 逻辑核 / RTX 5060，MSYS2 UCRT64 GCC 16.2.0，Qt 6.12.1）
+>
+> **口径**：临时独立 harness（未提交，位于 `build/perf_harness`），`QOpenGLWidget` 默认 surface `swapInterval=0`，视口 `1360×620`，固定种子 `0x13579BDF` 生成 2,000 音符跨 88 键密集样例，预热 20 帧后连续渲染 300 帧，并校验 `renderedFrameCount() == 300`。
+> **说明**：该 harness 使用同种子/同规模/同视口独立生成样例，并非 Phase 1B 当时未入库的原始脚本，因此仅用于同机同口径的回归对比；GPU/CPU 路径均使用当前 `theme_spec.h` 令牌与 `theme_tokens.h/.cpp` 渲染。
+
+| 主题 / 后端 | 标签 | Avg (ms) | P50 (ms) | P95 (ms) | P99 (ms) |
+| :--- | :---: | ---: | ---: | ---: | ---: |
+| **ConcertDark GPU** | 开 | 0.935 | 0.866 | 1.317 | 1.727 |
+| ConcertDark CPU | 开 | 2.937 | 2.830 | 3.461 | 3.824 |
+| ConcertDark GPU | 关 | 0.437 | 0.394 | 0.675 | 0.943 |
+| ConcertDark CPU | 关 | 2.184 | 2.099 | 2.720 | 3.024 |
+| **IndustrialDark GPU** | 开 | **0.886** | 0.835 | 1.194 | **1.576** |
+| IndustrialDark CPU | 开 | **2.097** | 2.003 | 2.620 | 3.624 |
+| IndustrialDark GPU | 关 | 0.398 | 0.354 | 0.607 | 0.866 |
+| IndustrialDark CPU | 关 | 1.159 | 1.077 | 1.631 | 2.328 |
+| **IndustrialLight GPU** | 开 | **0.866** | 0.810 | 1.189 | **1.458** |
+| IndustrialLight CPU | 开 | **2.086** | 2.037 | 2.535 | 2.685 |
+| IndustrialLight GPU | 关 | 0.419 | 0.374 | 0.627 | 0.905 |
+| IndustrialLight CPU | 关 | 1.186 | 1.106 | 1.585 | 1.747 |
+
+对照 Phase 1B 基线（GPU 开标签 Avg `1.037 ms` / P99 `1.694 ms`；CPU 开标签 Avg `4.277 ms` / P99 `5.703 ms`）：
+
+- **IndustrialDark / IndustrialLight** 的 GPU 开标签 Avg 降至 `0.886 / 0.866 ms`（`-14.6% / -16.5%`），P99 降至 `1.576 / 1.458 ms`（`-6.9% / -13.9%`）；CPU 回退亦明显低于旧基线。
+- 四主题均未出现帧耗时退化；Industrial 因关闭黑键轨道/八度线（`showWaterfallLaneGuides=false`）和半透明命中爆发（`showWaterfallBursts=false`），实际渲染 quad 数与 overlay 工作量更少。
+- **结构核对**：`WaterfallGpuCanvas` 仍为单次 `glDrawElements`、单 VBO/EBO；新增仅 1 个顶点属性 `aPulse`（84→88B）与 `uCornerScale / uPulseColor / uPulseFg` 三个 uniform；未新增 draw call、未新增半透明层、未在 CPU 重新生成几何；`WaterfallCpuCanvas` 镜像同一 token/开关/半径/脉冲语义。
+- 复测未覆盖音频回调；本次 UI 改动未触碰 `piano_core` 或实时音频/MIDI/CLAP 路径。

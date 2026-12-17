@@ -6,17 +6,17 @@
 
 namespace piano::qtui {
 
-QColor SheetOverlayLayer::heatColorForSeverity(float heat01, const DesignPalette& pal) {
+QColor SheetOverlayLayer::heatColorForSeverity(float heat01, const ThemeSpec& pal) {
     float h = std::clamp(heat01, 0.0f, 1.0f);
     if (h < 0.12f) return QColor(0, 0, 0, 0);
     if (h < 0.42f) {
-        // Warm amber for mild drift / occasional slip
-        QColor c(228, 168, 52);
+        // Muted hand colour for mild drift / occasional slip (no amber)
+        QColor c = pal.handRight;
         c.setAlphaF(0.08f + 0.14f * ((h - 0.12f) / 0.30f));
         return c;
     }
     // Soft crimson/coral wash for critical weak measures
-    QColor c = pal.statusRecord;
+    QColor c = pal.danger;
     c.setAlphaF(0.14f + 0.18f * ((h - 0.42f) / 0.58f));
     return c;
 }
@@ -24,7 +24,7 @@ QColor SheetOverlayLayer::heatColorForSeverity(float heat01, const DesignPalette
 void SheetOverlayLayer::paintMeasureBackdrop(QPainter& p,
                                              const SongData& song,
                                              const SheetOverlayConfig& cfg,
-                                             const DesignPalette& pal,
+                                             const ThemeSpec& pal,
                                              int measureIdx,
                                              float bx0,
                                              float bx1,
@@ -40,7 +40,7 @@ void SheetOverlayLayer::paintMeasureBackdrop(QPainter& p,
             p.fillRect(QRectF(bx0, topLineY - 8.0f, barW, (botLineY - topLineY) + 16.0f), wash);
 
             // Crisp top severity indicator bar (never touches staff lines)
-            QColor barC = (cell.heat01 >= 0.42f) ? pal.statusRecord : QColor(228, 168, 52);
+            QColor barC = (cell.heat01 >= 0.42f) ? pal.danger : pal.handRight;
             barC.setAlphaF(0.85f);
             p.fillRect(QRectF(bx0 + 1.0f, topLineY - 9.0f, std::max(4.0f, barW - 2.0f), 2.5f), barC);
 
@@ -63,12 +63,12 @@ void SheetOverlayLayer::paintMeasureBackdrop(QPainter& p,
             p.setFont(QFont("Microsoft YaHei UI", 8, QFont::Bold));
             float pillW = std::clamp(static_cast<float>(txt.size()) * 11.0f + 12.0f, 22.0f, std::max(28.0f, barW * 0.55f));
             QRectF pill(bx0 + 24.0f, topLineY - 24.0f, pillW, 15.0f);
-            QColor bg = pal.accentBrass;
+            QColor bg = pal.accentBg;
             bg.setAlphaF(0.18f);
-            p.setPen(QPen(pal.accentBrass, 0.9));
+            p.setPen(QPen(pal.accentBg, 0.9));
             p.setBrush(bg);
             p.drawRoundedRect(pill, 4.0, 4.0);
-            p.setPen(pal.accentBrass);
+            p.setPen(pal.accentBg);
             p.drawText(pill, Qt::AlignCenter, txt);
             break;
         }
@@ -90,22 +90,22 @@ void SheetOverlayLayer::paintMeasureBackdrop(QPainter& p,
     float badgeX = bx1 - 18.0f;
     if (!noteText.isEmpty()) {
         p.setFont(QFont("Microsoft YaHei UI", 8));
-        p.setPen(pal.accentBrass);
+        p.setPen(pal.accentBg);
         p.drawText(QRectF(badgeX - 18.0f, botLineY + 6.0f, 34.0f, 14.0f), Qt::AlignRight | Qt::AlignVCenter,
-                   QStringLiteral("📝"));
+                   QStringLiteral("笔记"));
         badgeX -= 18.0f;
     }
     if (hasClipStart) {
         p.setFont(QFont("Microsoft YaHei UI", 8));
         p.setPen(pal.handLeft);
         p.drawText(QRectF(badgeX - 18.0f, botLineY + 6.0f, 34.0f, 14.0f), Qt::AlignRight | Qt::AlignVCenter,
-                   QStringLiteral("🔖"));
+                   QStringLiteral("书签"));
     }
 }
 
 void SheetOverlayLayer::paintBeatCountRuler(QPainter& p,
                                             const SongData& song,
-                                            const DesignPalette& pal,
+                                            const ThemeSpec& pal,
                                             float xStart,
                                             float usableW,
                                             float yTop) {
@@ -127,7 +127,7 @@ void SheetOverlayLayer::paintBeatCountRuler(QPainter& p,
 void SheetOverlayLayer::paintMeasureForeground(QPainter& p,
                                                const SongData& song,
                                                const SheetOverlayConfig& cfg,
-                                               const DesignPalette& pal,
+                                               const ThemeSpec& pal,
                                                int measureIdx,
                                                double mStart,
                                                double mEnd,

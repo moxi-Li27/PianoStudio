@@ -1,7 +1,10 @@
 #include "practice_stats_dialog.h"
 #include "music_theory.h"
+#include "theme_chrome.h"
+#include "theme_manager.h"
 
 #include <QFrame>
+#include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -13,8 +16,6 @@
 #include <cmath>
 
 namespace piano::qtui {
-
-namespace {
 
 // ============================================================================
 // 7-Day Practice Minutes Bar Chart
@@ -28,13 +29,18 @@ public:
         setMinimumHeight(168);
     }
 
+    void setTheme(UiTheme theme) {
+        theme_ = theme;
+        update();
+    }
+
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
         p.setRenderHint(QPainter::TextAntialiasing, true);
 
-        const auto pal = getPalette(theme_);
+        const auto& pal = themeSpec(theme_);
         const float W = static_cast<float>(width());
         const float H = static_cast<float>(height());
         const float padL = 32.0f, padR = 14.0f, padT = 22.0f, padB = 26.0f;
@@ -46,7 +52,7 @@ protected:
         maxMin = std::ceil(maxMin / 5.0) * 5.0;
 
         // Horizontal gridlines
-        QFont axisFont("Microsoft YaHei UI", 8);
+        QFont axisFont = chrome::readoutFont(pal, 11, QFont::Normal);
         p.setFont(axisFont);
         for (int i = 0; i <= 4; ++i) {
             float frac = static_cast<float>(i) / 4.0f;
@@ -64,11 +70,11 @@ protected:
         // Dashed 15-min daily goal line (label placed cleanly in top-right legend, never crosses bars!)
         if (maxMin >= 15.0) {
             float goalY = padT + plotH * (1.0f - static_cast<float>(15.0 / maxMin));
-            QColor gcol = pal.accentBrass;
+            QColor gcol = pal.accentBg;
             gcol.setAlphaF(0.45);
             p.setPen(QPen(gcol, 1.0, Qt::DashLine));
             p.drawLine(QPointF(padL, goalY), QPointF(W - padR, goalY));
-            p.setPen(pal.accentBrass);
+            p.setPen(pal.accentBg);
             p.drawText(QRectF(W - padR - 86, 2, 84, 15), Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("┄ 15m 目标"));
         }
 
@@ -93,18 +99,18 @@ protected:
 
             if (bh > 0.5f) {
                 QRectF barR(cx - barW * 0.5f, padT + plotH - bh, barW, bh);
-                p.setBrush(isToday ? pal.accentBrass : pal.handLeft);
+                p.setBrush(isToday ? pal.accentBg : pal.handLeft);
                 p.drawRoundedRect(barR, 5.0, 5.0);
 
-                p.setFont(QFont("Microsoft YaHei UI", 8, QFont::DemiBold));
-                p.setPen(isToday ? pal.accentBrass : pal.textSecondary);
+                p.setFont(chrome::readoutFont(pal, 11, QFont::DemiBold));
+                p.setPen(isToday ? pal.accentBg : pal.textSecondary);
                 QString vStr = (mins >= 1.0) ? QString("%1m").arg(static_cast<int>(std::round(mins)))
                                              : QString("<1m");
                 p.drawText(QRectF(cx - 22, barR.top() - 16, 44, 15), Qt::AlignCenter, vStr);
             }
 
             p.setFont(axisFont);
-            p.setPen(isToday ? pal.accentBrass : pal.textMuted);
+            p.setPen(isToday ? pal.accentBg : pal.textMuted);
             p.drawText(QRectF(cx - colW * 0.5f, padT + plotH + 5, colW, 18),
                        Qt::AlignCenter, isToday ? QStringLiteral("今天") : days_[i].first);
         }
@@ -129,12 +135,17 @@ public:
         for (int m = 21; m <= 108; ++m) maxErr_ = std::max(maxErr_, errors_[m]);
     }
 
+    void setTheme(UiTheme theme) {
+        theme_ = theme;
+        update();
+    }
+
 protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
 
-        const auto pal = getPalette(theme_);
+        const auto& pal = themeSpec(theme_);
         const float W = static_cast<float>(width());
         const float H = static_cast<float>(height());
         constexpr int kWhiteCount = 52;
@@ -150,11 +161,12 @@ protected:
                 return isBlack ? pal.keyBlackTop : pal.keyWhiteTop;
             }
             float t = std::clamp(static_cast<float>(err) / static_cast<float>(maxErr_), 0.25f, 1.0f);
-            // Warm Amber (#E0A33A) -> Crimson (#D94444)
-            int r = static_cast<int>(224 + (217 - 224) * t);
-            int g = static_cast<int>(163 + (68 - 163) * t);
-            int b = static_cast<int>(58 + (68 - 58) * t);
-            return QColor(r, g, b);
+            // handRight (low) -> danger (high)
+            const QColor low = pal.handRight;
+            const QColor high = pal.danger;
+            return QColor::fromRgbF(low.redF() + (high.redF() - low.redF()) * t,
+                                    low.greenF() + (high.greenF() - low.greenF()) * t,
+                                    low.blueF() + (high.blueF() - low.blueF()) * t);
         };
 
         std::array<float, 128> whiteX{};
@@ -168,8 +180,8 @@ protected:
                 p.drawRoundedRect(kr, 2.0, 2.0);
 
                 if (m % 12 == 0) {
-                    p.setFont(QFont("Microsoft YaHei UI", 7, m == 60 ? QFont::Bold : QFont::Normal));
-                    p.setPen(m == 60 ? pal.accentBrass : pal.textMuted);
+                    p.setFont(chrome::readoutFont(pal, 9, m == 60 ? QFont::Bold : QFont::Normal));
+                    p.setPen(m == 60 ? pal.accentBg : pal.textMuted);
                     p.drawText(QRectF(whiteX[m] - 4, keyTop + keyH + 2, whiteW + 8, 14),
                                Qt::AlignCenter, QString("C%1").arg((m / 12) - 1));
                 }
@@ -180,7 +192,7 @@ protected:
             if (MusicTheory::isBlackKey(m)) {
                 float cx = whiteX[m - 1] + whiteW;
                 QRectF kr(cx - blackW * 0.5f, keyTop, blackW, blackH);
-                p.setPen(QPen(QColor(0, 0, 0, 120), 0.6));
+                p.setPen(QPen(pal.borderStrong, 0.6));
                 p.setBrush(heatColor(errors_[m], true));
                 p.drawRoundedRect(kr, 1.8, 1.8);
             }
@@ -193,8 +205,6 @@ private:
     UiTheme theme_;
 };
 
-} // namespace
-
 PracticeStatsDialog::PracticeStatsDialog(const PracticeStatsSnapshot& snap,
                                          const SongLibrary& library,
                                          UiTheme theme,
@@ -202,9 +212,8 @@ PracticeStatsDialog::PracticeStatsDialog(const PracticeStatsSnapshot& snap,
     : QDialog(parent), theme_(theme) {
     setWindowTitle(QStringLiteral("练琴成长报告与薄弱音区分析"));
     resize(780, 580);
-    setStyleSheet(buildGlobalStyleSheet(theme_));
-
-    const auto pal = getPalette(theme_);
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this,
+            [this](UiTheme t, bool) { setTheme(t); });
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(20, 18, 20, 16);
@@ -245,7 +254,7 @@ PracticeStatsDialog::PracticeStatsDialog(const PracticeStatsSnapshot& snap,
     // Row 1: 4 KPI Cards
     auto* kpiRow = new QHBoxLayout();
     kpiRow->setSpacing(10);
-    auto makeKpi = [&](const QString& label, const QString& value, const QString& accentHex) {
+    auto makeKpi = [&](const QString& label, const QString& value) {
         auto* c = new QFrame(this);
         c->setProperty("card", true);
         auto* cl = new QVBoxLayout(c);
@@ -254,17 +263,19 @@ PracticeStatsDialog::PracticeStatsDialog(const PracticeStatsSnapshot& snap,
         auto* l1 = new QLabel(label, c);
         l1->setProperty("muted", true);
         auto* l2 = new QLabel(value, c);
-        l2->setStyleSheet(QString("font-size:20px; font-weight:700; color:%1;").arg(accentHex));
+        l2->setProperty("tone", QStringLiteral("ok"));
+        l2->setProperty("readout", true);
+        l2->setStyleSheet("font-size:20px; font-weight:700;");
         cl->addWidget(l1);
         cl->addWidget(l2);
         kpiRow->addWidget(c, 1);
     };
 
     int todayMins = static_cast<int>(std::round(snap.todaySec / 60.0));
-    makeKpi(QStringLiteral("今日有效练琴"), QString("%1 分钟").arg(todayMins), pal.accentBrass.name());
-    makeKpi(QStringLiteral("连续打卡"), QString("%1 天").arg(snap.streakDays), pal.statusOnline.name());
-    makeKpi(QStringLiteral("累计弹奏"), QString("%1 音").arg(snap.totalNotes), pal.handLeft.name());
-    makeKpi(QStringLiteral("课程星级"), QString("%1 / %2 ★").arg(totalStars).arg(maxStars), pal.handRight.name());
+    makeKpi(QStringLiteral("今日有效练琴"), QString("%1 分钟").arg(todayMins));
+    makeKpi(QStringLiteral("连续打卡"), QString("%1 天").arg(snap.streakDays));
+    makeKpi(QStringLiteral("累计弹奏"), QString("%1 音").arg(snap.totalNotes));
+    makeKpi(QStringLiteral("课程星级"), QString("%1 / %2 ★").arg(totalStars).arg(maxStars));
     root->addLayout(kpiRow);
 
     // Row 2: 7-Day Bar Chart (Left 54%) + 3-Book Mastery (Right 46%)
@@ -279,7 +290,8 @@ PracticeStatsDialog::PracticeStatsDialog(const PracticeStatsSnapshot& snap,
     auto* chartHdr = new QLabel(QStringLiteral("最近 7 天每日练琴时长（分钟）"), chartCard);
     chartHdr->setProperty("sectionTitle", true);
     chartLay->addWidget(chartHdr);
-    chartLay->addWidget(new DailyBarChartWidget(snap.last7Days, theme_, chartCard), 1);
+    chartWidget_ = new DailyBarChartWidget(snap.last7Days, theme_, chartCard);
+    chartLay->addWidget(chartWidget_, 1);
     midRow->addWidget(chartCard, 54);
 
     auto* bookCard = new QFrame(this);
@@ -300,6 +312,7 @@ PracticeStatsDialog::PracticeStatsDialog(const PracticeStatsSnapshot& snap,
         if (b.accCount > 0) statStr += QString(" · 均准 %1%").arg(b.accSum / b.accCount);
         auto* bs = new QLabel(statStr, bookCard);
         bs->setProperty("muted", true);
+        bs->setProperty("readout", true);
         bs->setStyleSheet("font-size:11px;");
         rowTop->addWidget(bn);
         rowTop->addStretch();
@@ -311,10 +324,6 @@ PracticeStatsDialog::PracticeStatsDialog(const PracticeStatsSnapshot& snap,
         bar->setValue(b.stars);
         bar->setTextVisible(false);
         bar->setFixedHeight(8);
-        bar->setStyleSheet(QString(
-            "QProgressBar { background:%1; border:none; border-radius:4px; }"
-            "QProgressBar::chunk { background:%2; border-radius:4px; }")
-            .arg(pal.bgControl.name(), pal.accentBrass.name()));
         bookLay->addWidget(bar);
     }
     bookLay->addStretch();
@@ -339,7 +348,8 @@ PracticeStatsDialog::PracticeStatsDialog(const PracticeStatsSnapshot& snap,
     heatTop->addWidget(legend);
     heatLay->addLayout(heatTop);
 
-    heatLay->addWidget(new HeatmapKeyboardWidget(snap.noteErrors, theme_, heatCard));
+    heatWidget_ = new HeatmapKeyboardWidget(snap.noteErrors, theme_, heatCard);
+    heatLay->addWidget(heatWidget_);
 
     // Top 5 weakest notes summary
     std::vector<std::pair<int, int>> ranked;
@@ -365,8 +375,13 @@ PracticeStatsDialog::PracticeStatsDialog(const PracticeStatsSnapshot& snap,
     }
     auto* weakLbl = new QLabel(weakText, heatCard);
     weakLbl->setWordWrap(true);
-    weakLbl->setStyleSheet(ranked.empty() ? "font-size:11px;" : QString("font-size:12px; font-weight:600; color:%1;").arg(pal.accentBrass.name()));
-    if (ranked.empty()) weakLbl->setProperty("muted", true);
+    if (ranked.empty()) {
+        weakLbl->setProperty("muted", true);
+        weakLbl->setStyleSheet("font-size:11px;");
+    } else {
+        weakLbl->setProperty("tone", QStringLiteral("ok"));
+        weakLbl->setStyleSheet("font-size:12px; font-weight:600;");
+    }
     heatLay->addWidget(weakLbl);
     root->addWidget(heatCard);
 
@@ -387,6 +402,13 @@ PracticeStatsDialog::PracticeStatsDialog(const PracticeStatsSnapshot& snap,
     foot->addStretch();
     foot->addWidget(closeBtn);
     root->addLayout(foot);
+    setTheme(theme_);
+}
+
+void PracticeStatsDialog::setTheme(UiTheme theme) {
+    theme_ = theme;
+    if (chartWidget_) chartWidget_->setTheme(theme);
+    if (heatWidget_) heatWidget_->setTheme(theme);
 }
 
 } // namespace piano::qtui

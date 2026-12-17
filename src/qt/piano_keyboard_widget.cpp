@@ -1,4 +1,5 @@
 #include "piano_keyboard_widget.h"
+#include "theme_chrome.h"
 
 #include <QLinearGradient>
 #include <QMouseEvent>
@@ -56,6 +57,17 @@ QColor mixColor(const QColor& a, const QColor& b, float t) {
 float easeOutCubic(float t) {
     float u = 1.0f - std::clamp(t, 0.0f, 1.0f);
     return 1.0f - u * u * u;
+}
+
+double luminanceOf(const QColor& c) {
+    auto linear = [](double v) {
+        return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * linear(c.redF()) + 0.7152 * linear(c.greenF()) + 0.0722 * linear(c.blueF());
+}
+
+bool isLightColor(const QColor& c) {
+    return luminanceOf(c) > 0.45;
 }
 
 QString pcKeyLabelForMidi(int midi, int baseMidi, PcKeyLayout layout) {
@@ -120,6 +132,7 @@ QString pcKeyLabelForMidi(int midi, int baseMidi, PcKeyLayout layout) {
 PianoKeyboardWidget::PianoKeyboardWidget(QWidget* parent) : QWidget(parent) {
     setMouseTracking(true);
     setFixedHeight(176);
+    refreshFonts();
 }
 
 void PianoKeyboardWidget::setGlobalKeyRange(int keyCount, int octaveOffset) {
@@ -192,7 +205,18 @@ void PianoKeyboardWidget::computeKeyColumns(float widgetWidth, std::array<KeyCol
     }
 }
 
-void PianoKeyboardWidget::setTheme(UiTheme theme) { theme_ = theme; update(); }
+void PianoKeyboardWidget::setTheme(UiTheme theme) {
+    theme_ = theme;
+    refreshFonts();
+    update();
+}
+
+void PianoKeyboardWidget::refreshFonts() {
+    const ThemeSpec& spec = themeSpec(theme_);
+    labelFont_ = chrome::readoutFont(spec, 9, QFont::DemiBold);
+    capFont_ = chrome::readoutFont(spec, 9, QFont::Bold);
+    pillFont_ = chrome::readoutFont(spec, 9, QFont::Bold);
+}
 void PianoKeyboardWidget::setShowNoteLabels(bool show) { showNoteLabels_ = show; update(); }
 void PianoKeyboardWidget::setShowSolfege(bool show) { showSolfege_ = show; update(); }
 void PianoKeyboardWidget::setAnimationsEnabled(bool enabled) {
@@ -318,7 +342,10 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::TextAntialiasing, true);
 
-    const DesignPalette pal = getPalette(theme_);
+    const ThemeSpec& pal = themeSpec(theme_);
+    const bool industrial = (pal.style == ThemeStyle::Industrial);
+    const qreal keyRadius = static_cast<qreal>(pal.radiusKey);
+    const qreal pillRadius = static_cast<qreal>(pal.radiusControl);
     geoms_.clear();
     geoms_.reserve(88);
 
@@ -355,7 +382,9 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
         for (int m = minM; m <= maxM; ++m) {
             const auto& ka = anims_[m];
             if (ka.glow <= 0.03f) continue;
-            QColor col = ka.lastPlayback ? pal.notePlayback : (m < 60 ? pal.handLeft : pal.handRight);
+            QColor col = industrial
+                ? pal.accentBg
+                : (ka.lastPlayback ? pal.notePlayback : (m < 60 ? pal.handLeft : pal.handRight));
             QLinearGradient g(0, bedTop, 0, 0);
             QColor c0 = col; c0.setAlphaF(ka.glow * 0.45f);
             QColor c1 = col; c1.setAlphaF(0.0);
@@ -368,7 +397,9 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
             float t = std::clamp(h.age / h.life, 0.0f, 1.0f);
             float inv = 1.0f - t;
             float y = bedTop - 2.0f - easeOutCubic(t) * (auraBand - 2.0f);
-            QColor col = h.isPlayback ? pal.notePlayback : (h.isLeft ? pal.handLeft : pal.handRight);
+            QColor col = industrial
+                ? pal.accentBg
+                : (h.isPlayback ? pal.notePlayback : (h.isLeft ? pal.handLeft : pal.handRight));
             col.setAlphaF(inv * inv * 0.7f * h.strength);
             p.setPen(Qt::NoPen);
             p.setBrush(col);
@@ -383,11 +414,11 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
 
     QLinearGradient feltGrad(0, bedTop + 1, 0, bedTop + 7);
     if (sustainPedal_) {
-        feltGrad.setColorAt(0.0, pal.accentBrass.darker(115));
-        feltGrad.setColorAt(1.0, pal.accentBrass);
+        feltGrad.setColorAt(0.0, pal.accentBg.darker(115));
+        feltGrad.setColorAt(1.0, pal.accentBg);
     } else {
-        feltGrad.setColorAt(0.0, pal.feltCrimson.darker(135));
-        feltGrad.setColorAt(1.0, pal.feltCrimson);
+        feltGrad.setColorAt(0.0, pal.keyFelt.darker(135));
+        feltGrad.setColorAt(1.0, pal.keyFelt);
     }
     p.fillRect(QRectF(bedLeft, bedTop + 1, bedRight - bedLeft, 6.0f), feltGrad);
 
@@ -412,11 +443,11 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
         QString pedText = pedParts.join(QStringLiteral(" · "));
         float pillW = std::max(72.0f, static_cast<float>(pedText.size()) * 11.0f + 16.0f);
         QRectF pedPill(W * 0.5f - pillW * 0.5f, 1.0f, pillW, 14.0f);
-        p.setPen(QPen(pal.accentBrass, 1.0));
+        p.setPen(QPen(pal.accentBg, 1.0));
         p.setBrush(pal.bgElevated);
-        p.drawRoundedRect(pedPill, 7.0, 7.0);
-        p.setFont(QFont("Microsoft YaHei UI", 7, QFont::Bold));
-        p.setPen(pal.accentBrass);
+        p.drawRoundedRect(pedPill, pillRadius, pillRadius);
+        p.setFont(pillFont_);
+        p.setPen(pal.accentBg);
         p.drawText(pedPill, Qt::AlignCenter, pedText);
     }
 
@@ -424,8 +455,7 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
     const float keyH = std::max(40.0f, H - keyTop - 4.0f);
     const float blackH = keyH * 0.62f;
 
-    QFont lblFont("Microsoft YaHei UI", 7, QFont::DemiBold);
-    p.setFont(lblFont);
+    p.setFont(labelFont_);
 
     // Pass 1: White ivory keys
     for (int m = minM; m <= maxM; ++m) {
@@ -438,76 +468,89 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
         float shift = ka.press * 2.6f;
         QRectF kr(kx + 0.5f, keyTop + shift * 0.35f, whiteW - 1.0f, keyH - (1.0f - ka.press) * 2.4f);
 
-        // 3D bottom lip
-        if (ka.press < 0.95f) {
+        // 3D bottom lip (concert only; industrial keys stay flat)
+        if (!industrial && ka.press < 0.95f) {
             QColor lip = pal.keyWhiteLip;
             lip.setAlphaF(0.75f * (1.0f - ka.press));
             p.setPen(Qt::NoPen);
             p.setBrush(lip);
-            p.drawRoundedRect(QRectF(kr.left(), kr.bottom() - 3.5f, kr.width(), keyTop + keyH - (kr.bottom() - 3.5f)), 2.5, 2.5);
+            p.drawRoundedRect(QRectF(kr.left(), kr.bottom() - 3.5f, kr.width(), keyTop + keyH - (kr.bottom() - 3.5f)), keyRadius, keyRadius);
         }
 
-        QColor activeCol = ka.lastPlayback ? pal.notePlayback : (m < 60 ? pal.handLeft : pal.handRight);
-        QColor topC = mixColor((hoveredKey_ == m && ka.glow < 0.05f) ? pal.keyWhiteTop.lighter(104) : pal.keyWhiteTop,
-                               activeCol, ka.glow * 0.85f);
-        QColor botC = mixColor(pal.keyWhiteBottom, activeCol.darker(112), ka.glow * 0.88f);
+        const QColor activeCol = industrial
+            ? pal.accentBg
+            : (ka.lastPlayback ? pal.notePlayback : (m < 60 ? pal.handLeft : pal.handRight));
+        const QColor baseTop = (hoveredKey_ == m && ka.glow < 0.05f) ? pal.keyWhiteTop.lighter(104) : pal.keyWhiteTop;
+        const QColor topC = mixColor(baseTop, activeCol, ka.glow * 0.85f);
+        const bool fillLight = isLightColor(topC);
 
-        QLinearGradient kg(0, kr.top(), 0, kr.bottom());
-        kg.setColorAt(0.0, topC);
-        kg.setColorAt(1.0, botC);
+        p.setPen(QPen(pal.keyWhiteBorder, industrial ? 1.0 : 0.75));
+        if (industrial) {
+            p.setBrush(topC);
+        } else {
+            const QColor botC = mixColor(pal.keyWhiteBottom, activeCol.darker(112), ka.glow * 0.88f);
+            QLinearGradient kg(0, kr.top(), 0, kr.bottom());
+            kg.setColorAt(0.0, topC);
+            kg.setColorAt(1.0, botC);
+            p.setBrush(kg);
+        }
+        p.drawRoundedRect(kr, keyRadius, keyRadius);
 
-        p.setPen(QPen(pal.keyWhiteBorder, 0.75));
-        p.setBrush(kg);
-        p.drawRoundedRect(kr, 2.5, 2.5);
-
-        if (ka.press > 0.05f) {
+        if (!industrial && ka.press > 0.05f) {
             QLinearGradient sh(0, kr.top(), 0, kr.top() + 10.0f);
-            sh.setColorAt(0.0, QColor(0, 0, 0, static_cast<int>(45 * ka.press)));
-            sh.setColorAt(1.0, QColor(0, 0, 0, 0));
+            QColor shadow = pal.middleC;
+            shadow.setAlpha(static_cast<int>(45 * ka.press));
+            sh.setColorAt(0.0, shadow);
+            QColor shadowEnd = pal.middleC;
+            shadowEnd.setAlpha(0);
+            sh.setColorAt(1.0, shadowEnd);
             p.fillRect(QRectF(kr.left() + 1, kr.top(), kr.width() - 2, 10.0f), sh);
         }
 
         if (hintNotes_[m] && ka.glow < 0.25f) {
             float pulse = animationsEnabled_ ? (0.48f + 0.34f * std::sin(hintPulsePhase_)) : 0.72f;
-            QColor hc = pal.accentBrass;
+            QColor hc = pal.middleC;
             hc.setAlphaF(pulse);
-            p.setPen(QPen(pal.accentBrass, 1.8));
+            p.setPen(QPen(pal.middleC, 1.8));
             p.setBrush(hc);
-            p.drawRoundedRect(kr.adjusted(1.5, 1.5, -1.5, -1.5), 2.5, 2.5);
+            p.drawRoundedRect(kr.adjusted(1.5, 1.5, -1.5, -1.5), keyRadius, keyRadius);
         } else if (MusicTheory::isNoteInScale(m, selectedScaleIndex_) && ka.glow < 0.15f) {
             p.fillRect(QRectF(kr.left() + 2, kr.bottom() - 24, kr.width() - 4, 21), pal.scaleHint);
         }
 
         if (m == 60) {
             p.setPen(Qt::NoPen);
-            p.setBrush(pal.middleC);
+            p.setBrush(fillLight ? pal.middleC : pal.accentFg);
             p.drawEllipse(QPointF(kr.center().x(), kr.bottom() - 23.0f), 3.3f, 3.3f);
         }
 
         if (pcKeyMapEnabled_) {
             QString keyCap = pcKeyLabelForMidi(m, pcKeyBaseMidi_, pcKeyLayout_);
             if (!keyCap.isEmpty()) {
+                const bool capActive = ka.glow > 0.35f;
                 float capW = std::min(16.0f, whiteW - 4.0f);
                 float capH = 14.0f;
                 float capY = (m == 60) ? (kr.bottom() - 44.0f) : (kr.bottom() - 36.0f);
                 QRectF capR(kr.center().x() - capW * 0.5f, capY, capW, capH);
-                p.setPen(QPen(ka.glow > 0.35f ? QColor("#FFFFFF") : pal.accentBrass, 0.9));
-                QColor capBg = ka.glow > 0.35f ? pal.accentBrass : QColor(24, 24, 30, 215);
-                p.setBrush(capBg);
-                p.drawRoundedRect(capR, 3.0, 3.0);
-                p.setFont(QFont("Consolas", 7, QFont::Bold));
-                p.setPen(QColor("#F7F3EA"));
+                p.setPen(QPen(capActive ? pal.accentFg : pal.keyCapText, 0.9));
+                p.setBrush(capActive ? pal.accentBg : pal.keyCapBg);
+                p.drawRoundedRect(capR, keyRadius, keyRadius);
+                p.setFont(capFont_);
+                p.setPen(capActive ? pal.accentFg : pal.keyCapText);
                 p.drawText(capR, Qt::AlignCenter, keyCap);
-                p.setFont(lblFont);
+                p.setFont(labelFont_);
             }
         }
 
-        bool isC = (m % 12 == 0);
+        const bool isC = (m % 12 == 0);
         if (showNoteLabels_ && (isC || whiteW >= 20.0f || ka.glow > 0.15f)) {
             NoteInfo ni = MusicTheory::getNoteInfo(m, false);
             QString lbl = isC ? QString::fromStdWString(ni.nameSharp)
                               : QString::fromStdWString(showSolfege_ ? ni.solfege : MusicTheory::pitchClassName(ni.pitchClass, false));
-            p.setPen(ka.glow > 0.45f ? QColor("#FFFFFF") : (isC ? pal.middleC : pal.keyLabel));
+            const QColor labelCol = (ka.glow > 0.45f)
+                ? (fillLight ? pal.keyLabel : pal.accentFg)
+                : (isC ? pal.middleC : pal.keyLabel);
+            p.setPen(labelCol);
             p.drawText(QRectF(kr.left(), kr.bottom() - 17, kr.width(), 15), Qt::AlignCenter, lbl);
         }
     }
@@ -521,52 +564,71 @@ void PianoKeyboardWidget::paintEvent(QPaintEvent*) {
         geoms_.push_back(KeyGeom{ m, true, hitR });
 
         float shift = ka.press * 2.2f;
-        // Drop shadow
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0, 0, 0, static_cast<int>(78 * (1.0f - ka.press * 0.55f))));
-        p.drawRoundedRect(QRectF(bx + 1.5f, keyTop + 2.0f, blackW + 1.5f, blackH + 2.5f), 2.5, 2.5);
+        // Drop shadow (concert only; industrial keys stay flat)
+        if (!industrial) {
+            p.setPen(Qt::NoPen);
+            QColor shadow = pal.middleC;
+            shadow.setAlpha(static_cast<int>(78 * (1.0f - ka.press * 0.55f)));
+            p.setBrush(shadow);
+            p.drawRoundedRect(QRectF(bx + 1.5f, keyTop + 2.0f, blackW + 1.5f, blackH + 2.5f), keyRadius, keyRadius);
+        }
 
         QRectF kr(bx, keyTop + shift * 0.35f, blackW, blackH + shift * 0.25f);
-        QColor activeCol = ka.lastPlayback ? pal.notePlayback : (m < 60 ? pal.handLeft : pal.handRight);
-        QColor topC = mixColor((hoveredKey_ == m && ka.glow < 0.05f) ? pal.keyBlackTop.lighter(130) : pal.keyBlackTop,
-                               activeCol, ka.glow * 0.90f);
-        QColor botC = mixColor(pal.keyBlackBottom, activeCol.darker(120), ka.glow * 0.92f);
+        const QColor activeCol = industrial
+            ? pal.keyCapText
+            : (ka.lastPlayback ? pal.notePlayback : (m < 60 ? pal.handLeft : pal.handRight));
+        const QColor topC = mixColor((hoveredKey_ == m && ka.glow < 0.05f) ? pal.keyBlackTop.lighter(130) : pal.keyBlackTop,
+                                     activeCol, ka.glow * 0.90f);
 
-        QLinearGradient bg(0, kr.top(), 0, kr.bottom());
-        bg.setColorAt(0.0, topC);
-        bg.setColorAt(1.0, botC);
-        p.setBrush(bg);
-        p.drawRoundedRect(kr, 2.2, 2.2);
+        p.setPen(Qt::NoPen);
+        if (industrial) {
+            p.setBrush(topC);
+        } else {
+            const QColor botC = mixColor(pal.keyBlackBottom, activeCol.darker(120), ka.glow * 0.92f);
+            QLinearGradient bg(0, kr.top(), 0, kr.bottom());
+            bg.setColorAt(0.0, topC);
+            bg.setColorAt(1.0, botC);
+            p.setBrush(bg);
+        }
+        p.drawRoundedRect(kr, keyRadius, keyRadius);
 
-        // Front bevel sheen
-        p.fillRect(QRectF(kr.left() + 2, kr.bottom() - 6.5f, kr.width() - 4, 4.5f),
-                   QColor(255, 255, 255, static_cast<int>(30 * (1.0f - ka.press * 0.5f))));
+        // Front bevel sheen (concert only)
+        if (!industrial) {
+            QColor bevel = pal.keyWhiteTop;
+            bevel.setAlpha(static_cast<int>(30 * (1.0f - ka.press * 0.5f)));
+            p.fillRect(QRectF(kr.left() + 2, kr.bottom() - 6.5f, kr.width() - 4, 4.5f), bevel);
+        }
 
         if (hintNotes_[m] && ka.glow < 0.25f) {
             float pulse = animationsEnabled_ ? (0.55f + 0.35f * std::sin(hintPulsePhase_)) : 0.80f;
-            QColor hc = pal.accentBrass;
+            QColor hc = pal.keyCapText;
             hc.setAlphaF(pulse);
-            p.setPen(QPen(pal.accentBrass, 1.6));
+            p.setPen(QPen(pal.keyCapText, 1.6));
             p.setBrush(hc);
-            p.drawRoundedRect(kr.adjusted(1, 1, -1, -1), 2.2, 2.2);
+            p.drawRoundedRect(kr.adjusted(1, 1, -1, -1), keyRadius, keyRadius);
         } else if (MusicTheory::isNoteInScale(m, selectedScaleIndex_) && ka.glow < 0.15f) {
-            p.setBrush(QColor("#5CA984"));
+            QColor scaleDot = pal.scaleHint;
+            scaleDot.setAlpha(255);
+            if (luminanceOf(scaleDot) < 0.35) scaleDot = pal.keyCapText;
+            p.setPen(Qt::NoPen);
+            p.setBrush(scaleDot);
             p.drawEllipse(QPointF(centerX[m], kr.bottom() - 12.0f), 2.8f, 2.8f);
         }
 
         if (pcKeyMapEnabled_) {
             QString keyCap = pcKeyLabelForMidi(m, pcKeyBaseMidi_, pcKeyLayout_);
             if (!keyCap.isEmpty()) {
+                const bool capActive = ka.glow > 0.35f;
                 float capW = std::min(13.0f, blackW - 2.0f);
                 float capH = 13.0f;
                 QRectF capR(centerX[m] - capW * 0.5f, kr.bottom() - 22.0f, capW, capH);
-                p.setPen(QPen(pal.accentBrass, 0.8));
-                p.setBrush(QColor(30, 30, 38, 225));
-                p.drawRoundedRect(capR, 2.5, 2.5);
-                p.setFont(QFont("Consolas", 7, QFont::Bold));
-                p.setPen(QColor("#F3EFE6"));
+                p.setPen(QPen(capActive ? pal.accentFg : pal.keyCapText, 0.8));
+                p.setBrush(capActive ? pal.accentBg : pal.keyCapBg);
+                p.drawRoundedRect(capR, keyRadius, keyRadius);
+                p.setFont(capFont_);
+                p.setPen(capActive ? pal.accentFg : pal.keyCapText);
                 p.drawText(capR, Qt::AlignCenter, keyCap);
-                p.setFont(lblFont);
+                p.setFont(labelFont_);
             }
         }
     }

@@ -1,5 +1,6 @@
 #include "plugin_manager_dialog.h"
 #include "plugins/clap/clap_scanner.h"
+#include "theme_manager.h"
 
 #include <QDir>
 #include <QFileDialog>
@@ -35,7 +36,8 @@ PluginManagerDialog::PluginManagerDialog(SynthRouter& router,
     setWindowTitle(QStringLiteral("专业音源插件管理（CLAP 钢琴音源）"));
     setMinimumSize(640, 560);
     resize(680, 600);
-    setStyleSheet(buildGlobalStyleSheet(theme_));
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this,
+            [this](UiTheme t, bool) { setTheme(t); });
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(18, 16, 18, 16);
@@ -53,13 +55,14 @@ PluginManagerDialog::PluginManagerDialog(SynthRouter& router,
     activeStatusLbl_->setStyleSheet("font-size:14px; font-weight:700;");
     latencyStatusLbl_ = new QLabel(statusCard);
     latencyStatusLbl_->setProperty("muted", true);
+    latencyStatusLbl_->setProperty("readout", true);
     stTop->addWidget(activeStatusLbl_, 1);
     stTop->addWidget(latencyStatusLbl_);
     stLay->addLayout(stTop);
 
     auto* stBtns = new QHBoxLayout();
     stBtns->setSpacing(8);
-    openGuiBtn_ = new QPushButton(QStringLiteral("🖥 打开插件界面"), statusCard);
+    openGuiBtn_ = new QPushButton(QStringLiteral("打开插件界面"), statusCard);
     openGuiBtn_->setProperty("accent", true);
     openGuiBtn_->setCursor(Qt::PointingHandCursor);
     connect(openGuiBtn_, &QPushButton::clicked, this, &PluginManagerDialog::openPluginEditorRequested);
@@ -185,6 +188,11 @@ PluginManagerDialog::PluginManagerDialog(SynthRouter& router,
     rebuildParametersUi();
 }
 
+void PluginManagerDialog::setTheme(UiTheme theme) {
+    theme_ = theme;
+    update();
+}
+
 void PluginManagerDialog::addCustomDirectory() {
     QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("选择 CLAP 插件所在文件夹"));
     if (dir.isEmpty()) return;
@@ -240,7 +248,7 @@ void PluginManagerDialog::rescanPlugins() {
         loadBtn_->setEnabled(false);
     } else {
         for (const auto& d : discovered_) {
-            QString line = QStringLiteral("🎹 %1  —  %2%3")
+            QString line = QStringLiteral("%1  —  %2%3")
                                .arg(QString::fromStdWString(d.name))
                                .arg(QString::fromStdWString(d.vendor))
                                .arg(d.version.empty() ? QString() : QStringLiteral(" (v%1)").arg(QString::fromStdWString(d.version)));
@@ -309,6 +317,7 @@ void PluginManagerDialog::rebuildParametersUi() {
         auto* valLbl = new QLabel(QString::number(curVal, 'f', 2), rowW);
         valLbl->setFixedWidth(54);
         valLbl->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        valLbl->setProperty("readout", true);
 
         uint32_t pid = info.id;
         double minV = info.minValue;

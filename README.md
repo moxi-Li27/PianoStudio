@@ -8,13 +8,13 @@
 
 ## 界面预览 Screenshots
 
-### 自由弹奏 · 深色黑曜石模式（矢量大谱表 + 实时和弦 + 音阶高亮 + 88 键键盘）
+### 自由弹奏 · 高雅黑白深色（ConcertDark：矢量大谱表 + 实时和弦 + 音阶高亮 + 88 键键盘）
 ![PianoStudio 自由弹奏深色模式](docs/screenshots/free-play-dark.png)
 
-### 整曲五线谱 · 浅色精装纸谱双页对开模式（Bravura 出版级音符 + 指法 + 自动休止符）
+### 整曲五线谱 · 高雅黑白浅色（ConcertLight：双页对开 · Bravura 出版级音符 + 指法 + 自动休止符）
 ![PianoStudio 双页五线谱浅色纸谱模式](docs/screenshots/sheet-music-light.png)
 
-### 课程练曲 · 像素级对齐瀑布流跟弹（等待模式 + 指法 + 变速 + A–B 循环）
+### 课程练曲 · 瀑布流跟弹（四套主题 · 等待模式 + 指法 + 变速 + A–B 循环）
 ![PianoStudio 瀑布流跟弹模式](docs/screenshots/waterfall-dark.png)
 
 ---
@@ -47,7 +47,7 @@
   - **开放曲库导入**：支持拖拽或批量导入外部 `.mid` / `.midi` / `.musicxml` / `.xml` / `.mxl` 乐谱或整套教材文件夹至 `songs/` 自动归类。
 - **互动乐理速查（Music Theory Guide）**：6 大类 30+ 矢量乐理卡片，支持出声示范、调号高亮 88 键、实时 `pp–ff` 力度分层仪表。
 - **极简真声节拍器 & 录音库复盘**：5 种音色（默认拟真原木 `Realistic`）、34 档经典速度 + 自定义 BPM、`1/1–12/8` 拍号；一键录音、回放、导出 `.mid`，并可在 `录音库 ▾` 一键将历史录音转成整曲五线谱/瀑布流复盘。
-- **谱架专注模式**：深色黑曜石 / 浅色精装纸谱双主题（`Ctrl+T`）、`藏键盘` 纯乐谱模式、`踏板翻页`、`F11` 全屏、设置全自动记忆。
+- **四主题视觉系统**：高雅黑白（`ConcertLight` / `ConcertDark`）× 去黄工业黑白（`IndustrialLight` / `IndustrialDark`）；顶栏「外观」切换“风格 × 明暗”，`Ctrl+T` 只切换浅色/深色并保留当前风格；工业风支持单点警示红开关、45° 切角与校准角标、等宽读数；`藏键盘` 纯乐谱模式、`踏板翻页`、`F11` 全屏、设置全自动记忆。
 
 ---
 
@@ -63,7 +63,7 @@
 | `PageUp` / `PageDown` | 整曲五线谱：上一页 / 下一页（也支持开启「踏板翻页」） |
 | `Ctrl + R` | 开始 / 停止录音 |
 | `Ctrl + O` | 加载自定义 `.sf2` 钢琴音色库 |
-| `Ctrl + T` | 切换深色典雅 / 浅色精装纸谱主题 |
+| `Ctrl + T` | 切换当前风格的浅色 / 深色（保留风格；风格在顶栏「外观」中切换） |
 | `F11` / `Esc` | 进入 / 退出全屏专注模式 |
 
 ---
@@ -100,7 +100,7 @@
 
 ```text
 PianoStudio/
-├── CMakeLists.txt           # CMake + Qt 6 + ElaWidgetTools 构建配置
+├── CMakeLists.txt           # CMake + Qt 6 构建配置（仅公共模块，无私有依赖）
 ├── build_qt.bat             # Windows MSYS2 UCRT64 一键编译与 DLL 打包脚本
 ├── DESIGN.md                # 视觉与配色设计规范
 ├── REQUIREMENTS.md          # 产品需求与迭代路线图
@@ -111,9 +111,9 @@ PianoStudio/
 │   ├── music_theory.*       # 乐理推导、和弦识别、调式音阶预设
 │   ├── recorder.*           # QPC 高精度 MIDI 录音/回放与标准 .mid 导出
 │   ├── song_library.*       # 三册阶梯课程、MIDI & MusicXML (.mxl) 解析器
-│   └── qt/                  # Qt 6 + ElaWidgetTools 界面与双页矢量乐谱渲染器
+│   └── qt/                  # Qt 6 界面、四主题引擎、双页矢量乐谱与瀑布流渲染器
 ├── resources/               # 应用图标与 Steinberg Bravura SMuFL 音乐字体
-├── third_party/             # ElaWidgetTools (MIT)
+├── third_party/             # miniz、CLAP 头文件、音频解码器、SoundTouch (LGPL，动态链接)
 ├── soundfonts/              # 放置可选 .sf2 钢琴音色库
 ├── songs/                   # 放置自定义 .mid / .musicxml / .mxl 教材与曲谱
 └── recordings/              # 保存的 MIDI 演奏录音
@@ -125,7 +125,7 @@ PianoStudio/
 
 - 本项目主体源码采用 **[MIT License](LICENSE)** 开源。
 - 本项目由作者主导需求规划、交互打磨与真琴实测，携手 **Google Antigravity**（AI 编程助手）协同编写与迭代完成。
-- 界面框架基于 **[Qt 6](https://www.qt.io/)**（LGPLv3，二进制分发采用动态链接）与 **[ElaWidgetTools](https://github.com/Liniyous/ElaWidgetTools)**（MIT）。
+- 界面框架基于 **[Qt 6](https://www.qt.io/)**（LGPLv3，二进制分发采用动态链接），仅使用公共模块，不依赖 Qt 私有模块或 ElaWidgetTools。
 - 乐谱符号字体采用 Steinberg **[Bravura](https://github.com/steinbergmedia/bravura)**（SIL OFL 1.1）。
 
 欢迎提交 Issue 或 Pull Request，一起把开源练琴工具做得更好用！

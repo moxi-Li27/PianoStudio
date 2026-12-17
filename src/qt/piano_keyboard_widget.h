@@ -5,6 +5,7 @@
 #include "music_theory.h"
 #include "theme_tokens.h"
 
+#include <QFont>
 #include <QWidget>
 #include <array>
 #include <vector>
@@ -81,9 +82,13 @@ private:
         bool isPlayback = false;
     };
 
+    void refreshFonts();
     int hitTest(const QPointF& pt) const;
 
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
+    QFont labelFont_;
+    QFont capFont_;
+    QFont pillFont_;
     bool showNoteLabels_ = true;
     bool showSolfege_ = false;
     bool animationsEnabled_ = true;

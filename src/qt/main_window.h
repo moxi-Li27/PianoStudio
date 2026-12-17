@@ -31,6 +31,8 @@ class QTimer;
 
 namespace piano::qtui {
 
+class AppearancePopover;
+class ChromeFrame;
 class ClipsNotesDrawer;
 class HardwareSettingsDialog;
 class OverlayDrawer;
@@ -65,8 +67,9 @@ private:
     QFrame* buildFreePlayAssistPopover();
     QWidget* buildKeyboardHandleBar();
 
-    void applyTheme(UiTheme theme);
-    void applyWindowsTitleBarTheme(UiTheme theme);
+    void applyAppearance(UiTheme theme, bool dangerAccent, bool persist);
+    void applyThemeToWidgets();
+    void syncAppearanceUi();
     void switchTab(int index);
     void updateTopBarForMode();
     void updatePracticeControlsUi();
@@ -81,6 +84,7 @@ private:
     void openClipsNotesDrawer();
     void showPracticeSettingsPopover();
     void showFreePlayAssistPopover();
+    void showAppearancePopover();
     void showConnectPianoMenu(const QPoint& globalPos);
     void showSettingsGearMenu(const QPoint& globalPos);
     void openConnectPianoWizard(bool isFirstLaunch = false);
@@ -119,6 +123,8 @@ private:
     void updateTopStatusButtons();
     QString settingsIniPath() const;
     QString recordingsDirPath() const;
+    void loadAppearanceSettings();
+    void saveAppearanceSettings();
     void loadUserSettings();
     void saveUserSettings();
     void updatePracticeSummary();
@@ -134,7 +140,8 @@ private:
     QStringList customClapDirs_;
     PluginEditorWindow* pluginEditorWin_ = nullptr;
 
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
+    bool dangerAccent_ = true;
     int activeTab_ = 0; // 0 = 自由弹, 1 = 练曲, 2 = 识谱练耳
     int selectedScaleIndex_ = 0;
     bool showNoteLabels_ = true;
@@ -174,7 +181,7 @@ private:
     QPushButton* viewRollingBtn_ = nullptr;
     QPushButton* viewWaterfallBtn_ = nullptr;
     QPushButton* connectPianoBtn_ = nullptr;
-    QPushButton* themeBtn_ = nullptr;
+    QPushButton* appearanceBtn_ = nullptr;
     QPushButton* fullscreenBtn_ = nullptr;
     QPushButton* settingsGearBtn_ = nullptr;
 
@@ -187,6 +194,7 @@ private:
 
     // Main stage & overlay components
     QStackedWidget* stageStack_ = nullptr;
+    ChromeFrame* rootFrame_ = nullptr;
     QWidget* freePlayPage_ = nullptr;
     GrandStaffWidget* staffWidget_ = nullptr;
     WaterfallPage* waterfallPage_ = nullptr;
@@ -198,10 +206,11 @@ private:
     SongLibraryDrawer* songLibraryDrawer_ = nullptr;
     ClipsNotesDrawer* clipsNotesDrawer_ = nullptr;
     PracticeSettingsPopover* practicePopover_ = nullptr;
+    AppearancePopover* appearancePopover_ = nullptr;
     QFrame* freeAssistPopover_ = nullptr;
 
     // Floating FreePlay chord pill (zero layout squeeze)
-    QFrame* chordFloatPill_ = nullptr;
+    ChromeFrame* chordFloatPill_ = nullptr;
     QLabel* chordSymbolLbl_ = nullptr;
     QLabel* chordChineseLbl_ = nullptr;
     QLabel* chordNotesLbl_ = nullptr;

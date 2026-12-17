@@ -20,6 +20,7 @@ public:
     bool openForPlugin(IInstrumentPlugin* plugin);
     void closeEditor();
     bool isEditorOpen() const { return plugin_ != nullptr; }
+    void setTheme(UiTheme theme);
 
     static QSize physicalToLogical(uint32_t physW, uint32_t physH, double dpr);
     static std::pair<uint32_t, uint32_t> logicalToPhysical(const QSize& logicalSize, double dpr);
@@ -37,6 +38,7 @@ private:
     void applyPluginPhysicalSize(uint32_t physW, uint32_t physH);
     void handleDpiChange();
 
+    UiTheme theme_ = UiTheme::ConcertDark;
     IInstrumentPlugin* plugin_ = nullptr;
     QWidget* hostCanvas_ = nullptr;
     bool resizable_ = false;

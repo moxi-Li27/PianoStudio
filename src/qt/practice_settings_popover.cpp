@@ -1,4 +1,5 @@
 #include "practice_settings_popover.h"
+#include "theme_manager.h"
 #include "toggle_switch.h"
 
 #include <QApplication>
@@ -127,6 +128,7 @@ PracticeSettingsPopover::PracticeSettingsPopover(QWidget* parent)
 
     transposeValBtn_ = new QPushButton(QStringLiteral("原调 · C 大调"), body);
     transposeValBtn_->setProperty("chip", true);
+    transposeValBtn_->setProperty("readout", true);
     transposeValBtn_->setCursor(Qt::PointingHandCursor);
     transposeValBtn_->setToolTip(QStringLiteral("点击一键恢复原调"));
     connect(transposeValBtn_, &QPushButton::clicked, this, &PracticeSettingsPopover::transposeResetRequested);
@@ -150,6 +152,7 @@ PracticeSettingsPopover::PracticeSettingsPopover(QWidget* parent)
     accompVolSlider_->setRange(0, 150);
     accompVolSlider_->setValue(100);
     accompVolLbl_ = new QLabel(QStringLiteral("100%"), body);
+    accompVolLbl_->setProperty("readout", true);
     accompVolLbl_->setFixedWidth(38);
     accompVolLbl_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     accompVolLbl_->setProperty("muted", true);
@@ -177,7 +180,7 @@ PracticeSettingsPopover::PracticeSettingsPopover(QWidget* parent)
     auto* accHdr = new QHBoxLayout();
     auto* accTitle = new QLabel(QStringLiteral("原曲伴奏轨（变速不变调）"), body);
     accTitle->setProperty("sectionTitle", true);
-    auto* accImportBtn = new QPushButton(QStringLiteral("🎵 导入伴奏…"), body);
+    auto* accImportBtn = new QPushButton(QStringLiteral("导入伴奏…"), body);
     accImportBtn->setProperty("chip", true);
     accImportBtn->setCursor(Qt::PointingHandCursor);
     connect(accImportBtn, &QPushButton::clicked, this, [this]() {
@@ -212,6 +215,7 @@ PracticeSettingsPopover::PracticeSettingsPopover(QWidget* parent)
     audioAccVolSlider_->setRange(0, 150);
     audioAccVolSlider_->setValue(80);
     audioAccVolLbl_ = new QLabel(QStringLiteral("80%"), audioAccDetailBox_);
+    audioAccVolLbl_->setProperty("readout", true);
     audioAccVolLbl_->setFixedWidth(38);
     audioAccVolLbl_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     audioAccVolLbl_->setProperty("muted", true);
@@ -234,6 +238,7 @@ PracticeSettingsPopover::PracticeSettingsPopover(QWidget* parent)
     connect(offMinus, &QPushButton::clicked, this, [this]() { emit audioAccompanimentOffsetStepRequested(-50); });
     audioAccOffsetValBtn_ = new QPushButton(QStringLiteral("0 ms"), audioAccDetailBox_);
     audioAccOffsetValBtn_->setProperty("chip", true);
+    audioAccOffsetValBtn_->setProperty("readout", true);
     audioAccOffsetValBtn_->setCursor(Qt::PointingHandCursor);
     audioAccOffsetValBtn_->setToolTip(QStringLiteral("点击归零"));
     connect(audioAccOffsetValBtn_, &QPushButton::clicked, this, &PracticeSettingsPopover::audioAccompanimentOffsetResetRequested);
@@ -320,7 +325,7 @@ PracticeSettingsPopover::PracticeSettingsPopover(QWidget* parent)
     loopRow->addWidget(clearLoopBtn, 1);
     root->addLayout(loopRow);
 
-    auto* drawerBtn = new QPushButton(QStringLiteral("🔖 打开片段书签、小节笔记与弱点分析 →"), body);
+    auto* drawerBtn = new QPushButton(QStringLiteral("打开片段书签、小节笔记与弱点分析 →"), body);
     drawerBtn->setProperty("accent", true);
     drawerBtn->setCursor(Qt::PointingHandCursor);
     connect(drawerBtn, &QPushButton::clicked, this, [this]() {
@@ -360,17 +365,18 @@ PracticeSettingsPopover::PracticeSettingsPopover(QWidget* parent)
     connect(pedalTurnSw_, &ToggleSwitch::toggled, this, [this](bool on) { if (!syncing_) emit pedalPageTurnToggled(on); });
 
     root->addWidget(sheetSection_);
+
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this,
+            [this](UiTheme theme, bool) { setTheme(theme); });
     setTheme(theme_);
 }
 
 void PracticeSettingsPopover::setTheme(UiTheme theme) {
     theme_ = theme;
-    const auto pal = getPalette(theme);
-    setStyleSheet(
-        buildGlobalStyleSheet(theme) +
-        QString("QFrame#PracticeSettingsPopover { background-color: %1; border: 1px solid %2; border-radius: 10px; }"
-                "QFrame#PopoverDivider { background-color: %2; border: none; }")
-            .arg(pal.bgElevated.name(), pal.borderHairline.name()));
+    for (ToggleSwitch* sw : findChildren<ToggleSwitch*>()) {
+        sw->setTheme(theme);
+    }
+    update();
 }
 
 void PracticeSettingsPopover::syncState(const PracticeSettingsSnapshot& st) {

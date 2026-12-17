@@ -43,7 +43,7 @@ protected:
 private:
     void scrubAtX(double x);
 
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     WaterfallSceneSnapshot scene_;
     bool showLabels_ = true;
     bool showSolfege_ = false;

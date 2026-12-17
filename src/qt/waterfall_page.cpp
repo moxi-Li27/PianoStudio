@@ -641,7 +641,7 @@ void WaterfallPage::applyWeakLoop(int startMeasure, int endMeasure, int startSpe
     engine_.setPlaying(true);
     updateInfoStrip();
     emit practiceStateChanged();
-    emit statusNotice(QStringLiteral("🎯 已开启第 %1–%2 小节薄弱攻克循环（%3% 渐进自动提速）")
+    emit statusNotice(QStringLiteral("已开启第 %1–%2 小节薄弱攻克循环（%3% 渐进自动提速）")
                           .arg(startMeasure + 1).arg(endMeasure + 1).arg(startSpeedPct));
 }
 
@@ -656,9 +656,9 @@ void WaterfallPage::analyzeRecordingForHeatmap(const std::vector<RecordedMidiEve
     refreshOverlayConfig();
     auto rec = findWeakestLoopWindow(activeHeatmap_, 4);
     if (rec.valid) {
-        emit statusNotice(QStringLiteral("📊 热力图已更新：") + QString::fromStdWString(rec.summary));
+        emit statusNotice(QStringLiteral("热力图已更新：") + QString::fromStdWString(rec.summary));
     } else {
-        emit statusNotice(QStringLiteral("📊 热力图已更新：录音整体表现非常稳健！"));
+        emit statusNotice(QStringLiteral("热力图已更新：录音整体表现非常稳健！"));
     }
     emit practiceStateChanged();
 }
@@ -667,7 +667,7 @@ void WaterfallPage::addBookmarkClip(const QString& name, int startMeasure, int e
     bookmarks_.addClip(baseSong_.id, name.toStdWString(), startMeasure, endMeasure, targetSpeedPct);
     if (!bookmarksFilePath_.isEmpty()) bookmarks_.saveToFile(bookmarksFilePath_.toStdWString());
     refreshOverlayConfig();
-    emit statusNotice(QStringLiteral("🔖 已保存片段书签：第 %1–%2 小节").arg(startMeasure + 1).arg(endMeasure + 1));
+    emit statusNotice(QStringLiteral("已保存片段书签：第 %1–%2 小节").arg(startMeasure + 1).arg(endMeasure + 1));
     emit practiceStateChanged();
 }
 
@@ -701,7 +701,7 @@ void WaterfallPage::saveMeasureNote(int measureIdx, const QString& text) {
     refreshOverlayConfig();
     emit statusNotice(text.isEmpty()
         ? QStringLiteral("已清除第 %1 小节笔记").arg(measureIdx + 1)
-        : QStringLiteral("📝 已保存第 %1 小节练琴笔记").arg(measureIdx + 1));
+        : QStringLiteral("已保存第 %1 小节练琴笔记").arg(measureIdx + 1));
     emit practiceStateChanged();
 }
 

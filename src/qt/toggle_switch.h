@@ -24,7 +24,7 @@ protected:
     void nextCheckState() override;
 
 private:
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     QVariantAnimation* anim_ = nullptr;
     qreal thumbPos_ = 0.0;
 };

@@ -38,9 +38,9 @@ private:
 
     void drawTrebleClef(QPainter& p, float x, float gLineY, float stepH, const QColor& col);
     void drawBassClef(QPainter& p, float x, float fLineY, float stepH, const QColor& col);
-    void drawPendulum(QPainter& p, const QRectF& box, const DesignPalette& pal);
+    void drawPendulum(QPainter& p, const QRectF& box, const ThemeSpec& pal);
 
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     bool showNoteLabels_ = true;
     bool showSolfege_ = false;
     bool animationsEnabled_ = true;

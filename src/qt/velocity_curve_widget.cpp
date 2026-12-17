@@ -1,4 +1,5 @@
 #include "velocity_curve_widget.h"
+#include "theme_chrome.h"
 
 #include <QMouseEvent>
 #include <QPainter>
@@ -12,11 +13,19 @@ namespace piano::qtui {
 VelocityCurveWidget::VelocityCurveWidget(QWidget* parent) : QWidget(parent) {
     setMinimumSize(260, 220);
     setMouseTracking(true);
+    refreshFonts();
 }
 
 void VelocityCurveWidget::setTheme(UiTheme theme) {
     theme_ = theme;
+    refreshFonts();
     update();
+}
+
+void VelocityCurveWidget::refreshFonts() {
+    const ThemeSpec& spec = themeSpec(theme_);
+    tagFont_ = chrome::readoutFont(spec, 11, QFont::DemiBold);
+    axisFont_ = chrome::readoutFont(spec, 11, QFont::Normal);
 }
 
 void VelocityCurveWidget::setProfile(const VelocityCurveProfile& profile) {
@@ -93,13 +102,13 @@ void VelocityCurveWidget::mouseReleaseEvent(QMouseEvent*) {
 void VelocityCurveWidget::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
-    const auto pal = getPalette(theme_);
+    const ThemeSpec& pal = themeSpec(theme_);
     QRectF r = plotRect();
 
     // Background card
     p.setPen(QPen(pal.borderHairline, 1.0));
     p.setBrush(pal.bgCanvas);
-    p.drawRoundedRect(r.adjusted(-4, -4, 4, 4), 8.0, 8.0);
+    p.drawRoundedRect(r.adjusted(-4, -4, 4, 4), pal.radiusPanel, pal.radiusPanel);
 
     // Subtle 4x4 grid
     QColor gridCol = pal.borderHairline;
@@ -133,13 +142,11 @@ void VelocityCurveWidget::paintEvent(QPaintEvent*) {
     area.lineTo(normToPixel(0.0f, 0.0f));
     area.closeSubpath();
 
-    QColor fillC = pal.accentBrass;
-    fillC.setAlpha(36);
     p.setPen(Qt::NoPen);
-    p.setBrush(fillC);
+    p.setBrush(pal.accentSoft);
     p.drawPath(area);
 
-    p.setPen(QPen(pal.accentBrass, 2.4));
+    p.setPen(QPen(pal.accentBg, 2.4));
     p.setBrush(Qt::NoBrush);
     p.drawPath(curve);
 
@@ -154,7 +161,7 @@ void VelocityCurveWidget::paintEvent(QPaintEvent*) {
         p.drawLine(QPointF(hitPt.x(), r.bottom()), hitPt);
         p.drawLine(QPointF(r.left(), hitPt.y()), hitPt);
 
-        p.setPen(QPen(QColor("#FFFFFF"), 1.5));
+        p.setPen(QPen(pal.accentFg, 1.5));
         p.setBrush(pal.handLeft);
         p.drawEllipse(hitPt, 5.5, 5.5);
     }
@@ -162,10 +169,10 @@ void VelocityCurveWidget::paintEvent(QPaintEvent*) {
     // Draggable control points P1, P2
     auto drawHandle = [&](float nx, float ny, bool active, const QString& tag) {
         QPointF pt = normToPixel(nx, ny);
-        p.setPen(QPen(active ? QColor("#FFFFFF") : pal.accentBrass, 2.0));
-        p.setBrush(active ? pal.accentBrass : pal.bgElevated);
+        p.setPen(QPen(active ? pal.accentFg : pal.accentBg, 2.0));
+        p.setBrush(active ? pal.accentBg : pal.bgElevated);
         p.drawEllipse(pt, active ? 7.5 : 6.5, active ? 7.5 : 6.5);
-        p.setFont(QFont("Microsoft YaHei UI", 8, QFont::DemiBold));
+        p.setFont(tagFont_);
         p.setPen(pal.textSecondary);
         p.drawText(QRectF(pt.x() + 9, pt.y() - 10, 32, 18), Qt::AlignLeft | Qt::AlignVCenter, tag);
     };
@@ -173,7 +180,7 @@ void VelocityCurveWidget::paintEvent(QPaintEvent*) {
     drawHandle(profile_.p2x, profile_.p2y, draggingHandle_ == 2, QStringLiteral("重"));
 
     // Axis labels
-    p.setFont(QFont("Microsoft YaHei UI", 8));
+    p.setFont(axisFont_);
     p.setPen(pal.textMuted);
     p.drawText(QRectF(r.left(), r.bottom() + 6, r.width(), 18), Qt::AlignCenter,
                QStringLiteral("按键盘原始力度 (轻 → 重)"));

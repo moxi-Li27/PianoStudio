@@ -109,7 +109,7 @@ void GrandStaffWidget::drawBassClef(QPainter& p, float x, float fLineY, float st
     p.drawEllipse(QPointF(x + s * 2.9f, fLineY + s * 0.95f), s * 0.40f, s * 0.40f);
 }
 
-void GrandStaffWidget::drawPendulum(QPainter& p, const QRectF& box, const DesignPalette& pal) {
+void GrandStaffWidget::drawPendulum(QPainter& p, const QRectF& box, const ThemeSpec& pal) {
     float cx = static_cast<float>(box.center().x());
     float pivotY = static_cast<float>(box.bottom()) - 5.0f;
     float armLen = static_cast<float>(box.height()) - 10.0f;
@@ -134,13 +134,13 @@ void GrandStaffWidget::drawPendulum(QPainter& p, const QRectF& box, const Design
     float bobX = cx + std::sin(angleRad) * (armLen * 0.68f);
     float bobY = pivotY - std::cos(angleRad) * (armLen * 0.68f);
 
-    QColor rodCol = (metro_.currentBeat == 0 && metro_.beatFlash > 0.15f) ? pal.accentBrass : pal.textSecondary;
+    QColor rodCol = (metro_.currentBeat == 0 && metro_.beatFlash > 0.15f) ? pal.accentBg : pal.textSecondary;
     p.setPen(QPen(rodCol, 2.0, Qt::SolidLine, Qt::RoundCap));
     p.drawLine(QPointF(cx, pivotY), QPointF(tipX, tipY));
 
     float bobR = 4.2f + (metro_.enabled ? 1.6f * metro_.beatFlash : 0.0f);
     p.setPen(Qt::NoPen);
-    p.setBrush(pal.accentBrass);
+    p.setBrush(pal.accentBg);
     p.drawEllipse(QPointF(bobX, bobY), bobR, bobR);
 
     p.setBrush(pal.textMuted);
@@ -152,13 +152,13 @@ void GrandStaffWidget::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::TextAntialiasing, true);
 
-    const DesignPalette pal = getPalette(theme_);
+    const ThemeSpec& pal = themeSpec(theme_);
     QRectF cardRect = rect().adjusted(1, 1, -1, -1);
 
-    // Refined Obsidian / Archival Paper card
+    // Theme paper card
     p.setPen(QPen(pal.borderHairline, 1.0));
     p.setBrush(pal.staffBg);
-    p.drawRoundedRect(cardRect, 12.0, 12.0);
+    p.drawRoundedRect(cardRect, pal.radiusPanel, pal.radiusPanel);
 
     // Subtle header inside card
     QFont headerFont("Microsoft YaHei UI", 9, QFont::DemiBold);
@@ -166,7 +166,7 @@ void GrandStaffWidget::paintEvent(QPaintEvent*) {
     p.setPen(pal.textSecondary);
     p.drawText(QRectF(cardRect.left() + 20, cardRect.top() + 12, cardRect.width() - 220, 22),
                Qt::AlignLeft | Qt::AlignVCenter,
-               QStringLiteral("实时五线谱大谱表 · 左手石板蓝 / 右手香槟金"));
+               QStringLiteral("实时五线谱大谱表 · 左手低音 / 右手高音"));
 
     // Animated Metronome Pendulum + Beat Dots when active
     if (metro_.enabled) {
@@ -179,7 +179,7 @@ void GrandStaffWidget::paintEvent(QPaintEvent*) {
         float dotY = static_cast<float>(cardRect.top()) + 24.0f;
         for (int b = 0; b < bpb; ++b) {
             bool isCur = (b == metro_.currentBeat);
-            QColor col = isCur ? ((b == 0 && metro_.accentFirst) ? pal.accentBrass : pal.handLeft) : pal.borderHairline;
+            QColor col = isCur ? ((b == 0 && metro_.accentFirst) ? pal.accentBg : pal.handLeft) : pal.borderHairline;
             if (animationsEnabled_ && isCur && metro_.beatFlash > 0.05f) {
                 QColor ring = col;
                 ring.setAlphaF(metro_.beatFlash * 0.45f);
@@ -226,8 +226,8 @@ void GrandStaffWidget::paintEvent(QPaintEvent*) {
     p.setPen(QPen(pal.staffLine, 1.4));
     p.drawLine(QPointF(staffRight, topLineY), QPointF(staffRight, botLineY));
 
-    // Restrained champagne-gold Middle C dashed anchor line
-    QColor guideCol = pal.middleC;
+    // Middle C dashed anchor line (accentBg; functional reference only)
+    QColor guideCol = pal.accentBg;
     guideCol.setAlphaF(0.28);
     QPen dashPen(guideCol, 1.0, Qt::DashLine);
     p.setPen(dashPen);
@@ -235,7 +235,7 @@ void GrandStaffWidget::paintEvent(QPaintEvent*) {
 
     QFont tinyFont("Microsoft YaHei UI", 8, QFont::DemiBold);
     p.setFont(tinyFont);
-    p.setPen(pal.middleC);
+    p.setPen(pal.accentBg);
     p.drawText(QRectF(staffRight - 54.0f, midY - 11.0f, 50.0f, 22.0f),
                Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("中央 C4"));
 

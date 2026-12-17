@@ -79,9 +79,9 @@ private:
         QRectF rect;
     };
 
-    void paintFullScore(QPainter& p, const DesignPalette& pal);
-    void paintScrollingStrip(QPainter& p, const DesignPalette& pal);
-    void paintStatusOverlays(QPainter& p, const DesignPalette& pal);
+    void paintFullScore(QPainter& p, const ThemeSpec& pal);
+    void paintScrollingStrip(QPainter& p, const ThemeSpec& pal);
+    void paintStatusOverlays(QPainter& p, const ThemeSpec& pal);
 
     void drawGrandBrace(QPainter& p, float x, float topY, float botY, const QColor& col) const;
     void drawTrebleClef(QPainter& p, float x, float gLineY, float s, const QColor& col) const;
@@ -91,10 +91,10 @@ private:
     void drawEngravedNote(QPainter& p, float nx, float ny, int step, int acc, double durBeat,
                           bool isBass, int finger, int midiNote, bool preferFlats,
                           float stepH, float midY, float trebleE4Y, float bassA3Y,
-                          const DesignPalette& pal, const QColor& col, bool glowRing) const;
+                          const ThemeSpec& pal, const QColor& col, bool glowRing) const;
 
     SheetDisplayMode mode_ = SheetDisplayMode::FullScore;
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     bool showLabels_ = true;
     bool showSolfege_ = false;
     SheetOverlayConfig overlayCfg_{};

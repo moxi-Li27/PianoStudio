@@ -3,6 +3,8 @@
 #include <QPainter>
 #include <QVariantAnimation>
 
+#include <algorithm>
+
 namespace piano::qtui {
 
 ToggleSwitch::ToggleSwitch(QWidget* parent) : QAbstractButton(parent) {
@@ -50,12 +52,12 @@ void ToggleSwitch::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
 
-    const auto pal = getPalette(theme_);
+    const auto pal = themeSpec(theme_);
     QRectF track = QRectF(rect()).adjusted(1.0, 1.0, -1.0, -1.0);
-    qreal r = track.height() * 0.5;
+    qreal r = std::min(track.height() * 0.5, static_cast<qreal>(pal.radiusControl));
 
-    QColor trackCol = isChecked() ? pal.accentBrass : pal.bgControl;
-    QColor borderCol = isChecked() ? pal.accentBrass : pal.borderHairline;
+    QColor trackCol = isChecked() ? pal.accentBg : pal.bgControl;
+    QColor borderCol = isChecked() ? pal.accentBg : pal.borderHairline;
     if (!isEnabled()) {
         trackCol.setAlphaF(0.45);
         borderCol.setAlphaF(0.45);
@@ -71,9 +73,7 @@ void ToggleSwitch::paintEvent(QPaintEvent*) {
     qreal xMax = track.right() - margin - diameter;
     qreal tx = xMin + (xMax - xMin) * thumbPos_;
 
-    QColor thumbCol = isChecked()
-        ? (theme_ == UiTheme::ObsidianDark ? QColor("#12110F") : QColor("#FFFDFA"))
-        : pal.textSecondary;
+    QColor thumbCol = isChecked() ? pal.accentFg : pal.textSecondary;
     p.setPen(Qt::NoPen);
     p.setBrush(thumbCol);
     p.drawEllipse(QRectF(tx, track.top() + margin, diameter, diameter));

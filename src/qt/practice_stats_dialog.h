@@ -11,6 +11,9 @@
 
 namespace piano::qtui {
 
+class DailyBarChartWidget;
+class HeatmapKeyboardWidget;
+
 struct PracticeStatsSnapshot {
     double todaySec = 0.0;
     int streakDays = 1;
@@ -26,12 +29,15 @@ public:
                         const SongLibrary& library,
                         UiTheme theme,
                         QWidget* parent = nullptr);
+    void setTheme(UiTheme theme);
 
 signals:
     void resetMistakesRequested();
 
 private:
     UiTheme theme_;
+    DailyBarChartWidget* chartWidget_ = nullptr;
+    HeatmapKeyboardWidget* heatWidget_ = nullptr;
 };
 
 } // namespace piano::qtui

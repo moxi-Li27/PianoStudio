@@ -196,7 +196,15 @@ if(PIANOSTUDIO_BUILD_APP)
     find_package(Qt6 REQUIRED COMPONENTS Widgets Svg OpenGL OpenGLWidgets)
 
     set(QT_UI_SOURCES
+        src/qt/theme_spec.h
         src/qt/theme_tokens.h
+        src/qt/theme_tokens.cpp
+        src/qt/theme_manager.h
+        src/qt/theme_manager.cpp
+        src/qt/theme_chrome.h
+        src/qt/theme_chrome.cpp
+        src/qt/appearance_popover.h
+        src/qt/appearance_popover.cpp
         src/qt/music_font.h
         src/qt/toggle_switch.h
         src/qt/toggle_switch.cpp

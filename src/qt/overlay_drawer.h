@@ -4,7 +4,6 @@
 
 #include <QWidget>
 
-class QFrame;
 class QHBoxLayout;
 class QLabel;
 class QPropertyAnimation;
@@ -12,6 +11,8 @@ class QPushButton;
 class QVBoxLayout;
 
 namespace piano::qtui {
+
+class ChromeFrame;
 
 // Reusable translucent-backdrop overlay drawer that slides in from the left or right edge
 // without squeezing or reflowing the underlying score / waterfall stage.
@@ -47,12 +48,12 @@ private:
     QRect hiddenPanelRect() const;
     void detachCurrentContent();
 
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     Side side_ = Side::Right;
     int panelWidth_ = 520;
     bool open_ = false;
 
-    QFrame* panel_ = nullptr;
+    ChromeFrame* panel_ = nullptr;
     QLabel* titleLbl_ = nullptr;
     QPushButton* closeBtn_ = nullptr;
     QVBoxLayout* bodyLay_ = nullptr;

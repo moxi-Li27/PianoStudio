@@ -111,7 +111,7 @@ void SheetMusicWidget::drawKeySignature(QPainter& p, float x, float trebleE4Y, f
 void SheetMusicWidget::drawEngravedNote(QPainter& p, float nx, float ny, int step, int acc, double durBeat,
                                         bool isBass, int finger, int midiNote, bool preferFlats,
                                         float stepH, float midY, float trebleE4Y, float bassA3Y,
-                                        const DesignPalette& pal, const QColor& col, bool glowRing) const {
+                                        const ThemeSpec& pal, const QColor& col, bool glowRing) const {
     float rx = stepH * 1.24f;
     float ry = stepH * 0.88f;
 
@@ -145,7 +145,7 @@ void SheetMusicWidget::drawEngravedNote(QPainter& p, float nx, float ny, int ste
 
     // 2. Waiting glow halo
     if (glowRing) {
-        QColor rc = pal.accentBrass;
+        QColor rc = pal.accentBg;
         rc.setAlphaF(0.42);
         p.setPen(QPen(rc, 2.0));
         p.setBrush(Qt::NoBrush);
@@ -234,7 +234,7 @@ void SheetMusicWidget::drawEngravedNote(QPainter& p, float nx, float ny, int ste
     if (showLabels_) {
         if (finger >= 1 && finger <= 5) {
             p.setFont(QFont("Microsoft YaHei UI", 7, QFont::Bold));
-            p.setPen(pal.accentBrass);
+            p.setPen(pal.accentBg);
             float fy = isBass ? (ny + stepH * 2.0f) : (ny - stepH * 3.2f);
             p.drawText(QRectF(nx - 8, fy, 16, 12), Qt::AlignCenter, QString::number(finger));
         } else if (showSolfege_) {
@@ -248,7 +248,7 @@ void SheetMusicWidget::drawEngravedNote(QPainter& p, float nx, float ny, int ste
 }
 
 
-void SheetMusicWidget::paintScrollingStrip(QPainter& p, const DesignPalette& pal) {
+void SheetMusicWidget::paintScrollingStrip(QPainter& p, const ThemeSpec& pal) {
     const float W = static_cast<float>(width());
     const float H = static_cast<float>(height());
 
@@ -321,8 +321,8 @@ void SheetMusicWidget::paintScrollingStrip(QPainter& p, const DesignPalette& pal
         const auto& st = (i < states_.size()) ? states_[i] : SheetNoteRenderState{};
         QColor col;
         if (st.isAuto)         col = pal.notePlayback;
-        else if (st.hit)       col = pal.statusOnline;
-        else if (st.isWaiting) col = pal.accentBrass;
+        else if (st.hit)       col = pal.accentBg;
+        else if (st.isWaiting) col = pal.handRight;
         else                   col = isBass ? pal.handLeft : pal.handRight;
 
         drawEngravedNote(p, nx, ny, step, acc, n.durationBeat, isBass, n.finger, n.midiNote,
@@ -338,11 +338,11 @@ void SheetMusicWidget::paintScrollingStrip(QPainter& p, const DesignPalette& pal
             ? ((wStep == 28) ? midY : (bassA3Y + (26 - wStep) * stepH))
             : ((wStep == 28) ? midY : (trebleE4Y - (wStep - 30) * stepH));
         drawEngravedNote(p, playheadX, wy, wStep, wAcc, 1.0, isBassW, 0, wm,
-                         preferFlats, stepH, midY, trebleE4Y, bassA3Y, pal, pal.statusRecord, false);
+                         preferFlats, stepH, midY, trebleE4Y, bassA3Y, pal, pal.danger, false);
     }
 
     // Playhead Vertical Bar
-    QColor pc = isWaiting_ ? pal.accentBrass : pal.statusOnline;
+    QColor pc = pal.accentBg;
     pc.setAlphaF(0.75);
     p.setPen(QPen(pc, 2.2));
     p.drawLine(QPointF(playheadX, topLineY - 8.0f), QPointF(playheadX, botLineY + 8.0f));
@@ -350,7 +350,7 @@ void SheetMusicWidget::paintScrollingStrip(QPainter& p, const DesignPalette& pal
     p.restore();
 }
 
-void SheetMusicWidget::paintStatusOverlays(QPainter& p, const DesignPalette& pal) {
+void SheetMusicWidget::paintStatusOverlays(QPainter& p, const ThemeSpec& pal) {
     const float W = static_cast<float>(width());
     const float H = static_cast<float>(height());
 
@@ -359,23 +359,23 @@ void SheetMusicWidget::paintStatusOverlays(QPainter& p, const DesignPalette& pal
         QRectF rpill(26.0f, H - 38.0f, 164.0f, 24.0f);
         QColor bg = pal.bgElevated;
         bg.setAlphaF(0.92);
-        p.setPen(QPen(pal.accentBrass, 1.1));
+        p.setPen(QPen(pal.accentBg, 1.1));
         p.setBrush(bg);
-        p.drawRoundedRect(rpill, 12.0, 12.0);
+        p.drawRoundedRect(rpill, pal.radiusControl, pal.radiusControl);
         p.setFont(QFont("Microsoft YaHei UI", 8, QFont::DemiBold));
-        p.setPen(pal.accentBrass);
+        p.setPen(pal.accentBg);
         p.drawText(rpill, Qt::AlignCenter, repeatPassText_);
     }
 
     // Live Timing Offset Badge (Early / On-Time / Late) in top-right corner
     if (!timingText_.isEmpty()) {
         QRectF pill(W - 156.0f, 10.0f, 138.0f, 24.0f);
-        QColor tc = (timingState_ == 0) ? pal.statusOnline : ((timingState_ < 0) ? pal.handLeft : pal.accentBrass);
+        QColor tc = (timingState_ == 0) ? pal.accentBg : ((timingState_ < 0) ? pal.handLeft : pal.accentBg);
         QColor bg = pal.bgElevated;
         bg.setAlphaF(0.92);
         p.setPen(QPen(tc, 1.1));
         p.setBrush(bg);
-        p.drawRoundedRect(pill, 12.0, 12.0);
+        p.drawRoundedRect(pill, pal.radiusControl, pal.radiusControl);
         p.setFont(QFont("Microsoft YaHei UI", 8, QFont::DemiBold));
         p.setPen(tc);
         p.drawText(pill, Qt::AlignCenter, timingText_);
@@ -386,15 +386,15 @@ void SheetMusicWidget::paintStatusOverlays(QPainter& p, const DesignPalette& pal
         QRectF badge(W * 0.5f - 68.0f, H * 0.5f - 46.0f, 136.0f, 92.0f);
         QColor bg = pal.bgElevated;
         bg.setAlphaF(0.94);
-        p.setPen(QPen(pal.accentBrass, 2.0));
+        p.setPen(QPen(pal.accentBg, 2.0));
         p.setBrush(bg);
-        p.drawRoundedRect(badge, 14.0, 14.0);
+        p.drawRoundedRect(badge, pal.radiusControl, pal.radiusControl);
         p.setFont(QFont("Microsoft YaHei UI", 9, QFont::DemiBold));
         p.setPen(pal.textSecondary);
         p.drawText(QRectF(badge.left(), badge.top() + 8, badge.width(), 20),
                    Qt::AlignCenter, QStringLiteral("预备拍"));
         p.setFont(QFont("Georgia", 32, QFont::Bold));
-        p.setPen(pal.accentBrass);
+        p.setPen(pal.accentBg);
         p.drawText(QRectF(badge.left(), badge.top() + 26, badge.width(), 56),
                    Qt::AlignCenter, QString::number(countInBeatLeft_));
     }
@@ -406,9 +406,9 @@ void SheetMusicWidget::paintStatusOverlays(QPainter& p, const DesignPalette& pal
         QRectF box(W * 0.5f - 205.0f, H * 0.5f - boxH * 0.5f, 410.0f, boxH);
         QColor ov = pal.bgElevated;
         ov.setAlphaF(0.96);
-        p.setPen(QPen(pal.accentBrass, 1.6));
+        p.setPen(QPen(pal.accentBg, 1.6));
         p.setBrush(ov);
-        p.drawRoundedRect(box, 14.0, 14.0);
+        p.drawRoundedRect(box, pal.radiusControl, pal.radiusControl);
 
         QString headline, subline, leftBtn, rightBtn;
         if (isDemoMode_) {
@@ -429,7 +429,7 @@ void SheetMusicWidget::paintStatusOverlays(QPainter& p, const DesignPalette& pal
         }
 
         p.setFont(QFont("Microsoft YaHei UI", 13, QFont::Bold));
-        p.setPen(isDemoMode_ ? pal.notePlayback : (starsEarned_ > 0 ? pal.accentBrass : pal.textPrimary));
+        p.setPen(isDemoMode_ ? pal.notePlayback : (starsEarned_ > 0 ? pal.accentBg : pal.textPrimary));
         p.drawText(QRectF(box.left() + 12, box.top() + 16, box.width() - 24, 28), Qt::AlignCenter, headline);
 
         p.setFont(QFont("Microsoft YaHei UI", 10));
@@ -438,15 +438,15 @@ void SheetMusicWidget::paintStatusOverlays(QPainter& p, const DesignPalette& pal
 
         if (hasWorst) {
             worstBtnRect_ = QRectF(box.left() + 48, box.top() + 84, box.width() - 96, 32);
-            QColor wb = pal.statusRecord;
+            QColor wb = pal.danger;
             wb.setAlphaF(0.18);
-            p.setPen(QPen(pal.statusRecord, 1.2));
+            p.setPen(QPen(pal.danger, 1.2));
             p.setBrush(wb);
-            p.drawRoundedRect(worstBtnRect_, 7.0, 7.0);
+            p.drawRoundedRect(worstBtnRect_, pal.radiusControl, pal.radiusControl);
             p.setFont(QFont("Microsoft YaHei UI", 9, QFont::DemiBold));
-            p.setPen(pal.statusRecord);
+            p.setPen(pal.danger);
             p.drawText(worstBtnRect_, Qt::AlignCenter,
-                       QStringLiteral("🎯 死磕难点：第 %1 小节（错 %2 次）→ 一键设 A-B 循环")
+                       QStringLiteral("死磕难点：第 %1 小节（错 %2 次）→ 一键设 A-B 循环")
                            .arg(worstMeasureIdx_ + 1).arg(worstMeasureMistakes_));
         } else {
             worstBtnRect_ = QRectF();
@@ -457,15 +457,15 @@ void SheetMusicWidget::paintStatusOverlays(QPainter& p, const DesignPalette& pal
 
         p.setPen(QPen(pal.borderHairline, 1.0));
         p.setBrush(pal.bgControl);
-        p.drawRoundedRect(replayBtnRect_, 7.0, 7.0);
+        p.drawRoundedRect(replayBtnRect_, pal.radiusControl, pal.radiusControl);
         p.setFont(QFont("Microsoft YaHei UI", 9, QFont::DemiBold));
         p.setPen(pal.textPrimary);
         p.drawText(replayBtnRect_, Qt::AlignCenter, leftBtn);
 
         p.setPen(Qt::NoPen);
-        p.setBrush(pal.accentBrass);
-        p.drawRoundedRect(nextBtnRect_, 7.0, 7.0);
-        p.setPen(theme_ == UiTheme::ObsidianDark ? QColor("#11100E") : QColor("#FFFDFA"));
+        p.setBrush(pal.accentBg);
+        p.drawRoundedRect(nextBtnRect_, pal.radiusControl, pal.radiusControl);
+        p.setPen(pal.accentFg);
         p.drawText(nextBtnRect_, Qt::AlignCenter, rightBtn);
     }
 }

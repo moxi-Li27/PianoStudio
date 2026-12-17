@@ -1,7 +1,10 @@
 #include "connect_piano_wizard.h"
 #include "music_theory.h"
+#include "theme_chrome.h"
+#include "theme_manager.h"
 
 #include <QFrame>
+#include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -17,12 +20,32 @@ namespace piano::qtui {
 
 namespace {
 
+void setLabelTone(QLabel* label, const char* tone) {
+    if (!label) return;
+    const QString value = tone ? QString::fromLatin1(tone) : QString();
+    if (label->property("tone").toString() == value) return;
+    label->setProperty("tone", value);
+    label->style()->unpolish(label);
+    label->style()->polish(label);
+}
+
+void setLabelText(QLabel* label, const QString& text) {
+    if (label && label->text() != text) label->setText(text);
+}
+
 // Compact 2-octave live key strip (C3..B4) for Step 2 visual press feedback
 class MiniTestKeyboard : public QWidget {
 public:
     explicit MiniTestKeyboard(UiTheme theme, QWidget* parent = nullptr)
         : QWidget(parent), theme_(theme) {
         setFixedHeight(86);
+        setTheme(theme);
+    }
+
+    void setTheme(UiTheme theme) {
+        theme_ = theme;
+        c4Font_ = chrome::readoutFont(themeSpec(theme_), 10, QFont::Bold);
+        update();
     }
 
     void setPressedState(const std::array<KeyVisualState, 128>& keys, int highlightMidi) {
@@ -43,7 +66,9 @@ protected:
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
-        const auto pal = getPalette(theme_);
+        const ThemeSpec& pal = themeSpec(theme_);
+        const bool industrial = (pal.style == ThemeStyle::Industrial);
+        const qreal keyRadius = static_cast<qreal>(pal.radiusKey);
         const int numWhites = 14; // C3..B4
         const float w = static_cast<float>(width());
         const float h = static_cast<float>(height());
@@ -55,11 +80,11 @@ protected:
             QRectF r(i * kw + 0.5f, 1.0f, kw - 1.0f, h - 2.0f);
             bool active = pressed_[m] || (m == lastMidi_);
             p.setPen(QPen(pal.keyWhiteBorder, 1.0));
-            p.setBrush(active ? pal.accentBrass : pal.keyWhiteTop);
-            p.drawRoundedRect(r, 3.0, 3.0);
+            p.setBrush(active ? pal.accentBg : pal.keyWhiteTop);
+            p.drawRoundedRect(r, keyRadius, keyRadius);
             if (m == 60) {
-                p.setPen(active ? QColor("#11100E") : pal.accentBrass);
-                p.setFont(QFont("Microsoft YaHei UI", 8, QFont::Bold));
+                p.setPen(active ? pal.accentFg : pal.middleC);
+                p.setFont(c4Font_);
                 p.drawText(QRectF(r.left(), r.bottom() - 18, r.width(), 16), Qt::AlignCenter, "C4");
             }
         }
@@ -74,13 +99,14 @@ protected:
             QRectF r(b.pos * kw, 1.0f, kw * 0.68f, h * 0.60f);
             bool active = pressed_[b.midi] || (b.midi == lastMidi_);
             p.setPen(Qt::NoPen);
-            p.setBrush(active ? pal.handLeft : pal.keyBlackTop);
-            p.drawRoundedRect(r, 2.5, 2.5);
+            p.setBrush(active ? (industrial ? pal.keyCapText : pal.handLeft) : pal.keyBlackTop);
+            p.drawRoundedRect(r, keyRadius, keyRadius);
         }
     }
 
 private:
     UiTheme theme_;
+    QFont c4Font_;
     std::array<bool, 128> pressed_{};
     int lastMidi_ = -1;
 };
@@ -95,7 +121,7 @@ ConnectPianoWizard::ConnectPianoWizard(AudioEngine& audio,
     : QDialog(parent), audio_(audio), synth_(synth), midi_(midi), theme_(theme) {
     setWindowTitle(QStringLiteral("连接我的钢琴 · 3 步快速向导"));
     setFixedSize(640, 480);
-    setStyleSheet(buildGlobalStyleSheet(theme_));
+    setAttribute(Qt::WA_OpaquePaintEvent, true);
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(22, 18, 22, 18);
@@ -144,6 +170,10 @@ ConnectPianoWizard::ConnectPianoWizard(AudioEngine& audio,
     connect(pollTimer_, &QTimer::timeout, this, &ConnectPianoWizard::pollHardware);
     pollTimer_->start();
     pollHardware();
+
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this,
+            [this](UiTheme theme, bool) { setTheme(theme); });
+    setTheme(theme_);
 }
 
 void ConnectPianoWizard::buildStep1Cable(QWidget* page) {
@@ -156,8 +186,8 @@ void ConnectPianoWizard::buildStep1Cable(QWidget* page) {
     lay->addWidget(title);
 
     // Visual cable hint card
-    auto* guideCard = new QFrame(page);
-    guideCard->setProperty("card", true);
+    auto* guideCard = new ChromeFrame(ChromeRole::WizardCard, page);
+    guideCard_ = guideCard;
     auto* gl = new QVBoxLayout(guideCard);
     gl->setContentsMargins(16, 12, 16, 12);
     gl->setSpacing(8);
@@ -179,8 +209,7 @@ void ConnectPianoWizard::buildStep1Cable(QWidget* page) {
     lay->addWidget(guideCard);
 
     // Live detection banner card
-    detectCard_ = new QFrame(page);
-    detectCard_->setProperty("card", true);
+    detectCard_ = new ChromeFrame(ChromeRole::Readout, page);
     auto* dl = new QHBoxLayout(detectCard_);
     dl->setContentsMargins(16, 14, 16, 14);
     dl->setSpacing(12);
@@ -243,8 +272,8 @@ void ConnectPianoWizard::buildStep2KeyTest(QWidget* page) {
     sub->setWordWrap(true);
     lay->addWidget(sub);
 
-    auto* keyCard = new QFrame(page);
-    keyCard->setProperty("card", true);
+    auto* keyCard = new ChromeFrame(ChromeRole::WizardCard, page);
+    keyCard_ = keyCard;
     auto* kl = new QVBoxLayout(keyCard);
     kl->setContentsMargins(14, 14, 14, 14);
     kl->setSpacing(10);
@@ -292,24 +321,23 @@ void ConnectPianoWizard::buildStep3Monitor(QWidget* page) {
     const ModeOption opts[3] = {
         {
             WizardMonitorChoice::HeadphonesOnPc,
-            QStringLiteral("🎧  耳机 / 音箱插在电脑上（推荐）"),
+            QStringLiteral("耳机 / 音箱插在电脑上（推荐）"),
             QStringLiteral("电脑直接发出低延迟钢琴音色，弹琴声、节拍器和曲谱伴奏都会一起传进你的耳机。")
         },
         {
             WizardMonitorChoice::HeadphonesOnPiano,
-            QStringLiteral("🎹  耳机直接插在电钢上（静默伴学）"),
+            QStringLiteral("耳机直接插在电钢上（静默伴学）"),
             QStringLiteral("继续听电钢自带的原琴音色；软件自动静音防回声，只负责同步五线谱、瀑布流与跟弹。")
         },
         {
             WizardMonitorChoice::PlayWithPcKeyboard,
-            QStringLiteral("⌨️  暂时没接钢琴，先用电脑键盘试玩"),
+            QStringLiteral("暂时没接钢琴，先用电脑键盘试玩"),
             QStringLiteral("自动开启电脑键盘模拟钢琴，马上可以体验瀑布流、识谱练耳和内置教材。")
         }
     };
 
     for (int i = 0; i < 3; ++i) {
-        auto* card = new QFrame(page);
-        card->setProperty("card", true);
+        auto* card = new ChromeFrame(ChromeRole::WizardCard, page);
         auto* cl = new QHBoxLayout(card);
         cl->setContentsMargins(14, 10, 14, 10);
         cl->setSpacing(12);
@@ -360,30 +388,27 @@ void ConnectPianoWizard::buildStep3Monitor(QWidget* page) {
 void ConnectPianoWizard::goToStep(int stepIdx) {
     currentStep_ = std::clamp(stepIdx, 0, 2);
     stack_->setCurrentIndex(currentStep_);
-    const auto pal = getPalette(theme_);
+    const ThemeSpec& pal = themeSpec(theme_);
     for (int i = 0; i < 3; ++i) {
         bool active = (i == currentStep_);
         bool done = (i < currentStep_);
-        QString bg = active ? pal.accentBrass.name() : (done ? pal.bgControlHover.name() : pal.bgControl.name());
-        QString fg = active ? (theme_ == UiTheme::ObsidianDark ? "#11100E" : "#FFFDFA")
-                            : (done ? pal.accentBrass.name() : pal.textMuted.name());
+        QString bg = active ? pal.accentBg.name() : (done ? pal.bgControlHover.name() : pal.bgControl.name());
+        QString fg = active ? pal.accentFg.name()
+                            : (done ? pal.accentBg.name() : pal.textMuted.name());
         stepBadges_[i]->setStyleSheet(
-            QString("background-color: %1; color: %2; border-radius: 6px; font-weight: 700; font-size: 12px;")
-                .arg(bg, fg));
+            QString("background-color: %1; color: %2; border-radius: %3px; font-weight: 700; font-size: 12px;")
+                .arg(bg, fg)
+                .arg(pal.radiusControl));
     }
 }
 
 void ConnectPianoWizard::selectMonitorChoice(WizardMonitorChoice choice) {
     chosenMode_ = choice;
-    const auto pal = getPalette(theme_);
     int idx = (choice == WizardMonitorChoice::HeadphonesOnPc) ? 0
             : (choice == WizardMonitorChoice::HeadphonesOnPiano ? 1 : 2);
     for (int i = 0; i < 3; ++i) {
         bool sel = (i == idx);
-        modeCards_[i]->setStyleSheet(
-            sel ? QString("QFrame[card=\"true\"] { border: 2px solid %1; background-color: %2; }")
-                      .arg(pal.accentBrass.name(), pal.bgElevated.name())
-                : QString());
+        modeCards_[i]->setHighlighted(sel);
         modePickBtns_[i]->setText(sel ? QStringLiteral("✓ 已选") : QStringLiteral("选择"));
         modePickBtns_[i]->setProperty("accent", sel);
         modePickBtns_[i]->style()->unpolish(modePickBtns_[i]);
@@ -397,23 +422,30 @@ void ConnectPianoWizard::pollHardware() {
         midi_.pollHotplug();
     }
 
-    const auto pal = getPalette(theme_);
     const bool connected = midi_.isConnected();
     if (connected) {
-        QString devName = QString::fromStdWString(midi_.currentDeviceName());
-        detectStatusLbl_->setText(QStringLiteral("● 已检测到钢琴！"));
-        detectStatusLbl_->setStyleSheet(QString("font-size: 14px; font-weight: 700; color: %1;").arg(pal.statusOnline.name()));
-        detectDeviceLbl_->setText(QStringLiteral("设备名称：%1").arg(devName));
-        detectCard_->setStyleSheet(
-            QString("QFrame[card=\"true\"] { border: 1.5px solid %1; background-color: %2; }")
-                .arg(pal.statusOnline.name(), pal.bgElevated.name()));
-        step1NextBtn_->setText(QStringLiteral("下一步：试按确认 →"));
+        const QString devName = QString::fromStdWString(midi_.currentDeviceName());
+        setLabelText(detectStatusLbl_, QStringLiteral("● 已检测到钢琴！"));
+        setLabelTone(detectStatusLbl_, "ok");
+        setLabelText(detectDeviceLbl_, QStringLiteral("设备名称：%1").arg(devName));
+        if (!lastConnected_) {
+            lastConnected_ = true;
+            detectCard_->setHighlighted(true);
+        }
+        if (step1NextBtn_->text() != QStringLiteral("下一步：试按确认 →")) {
+            step1NextBtn_->setText(QStringLiteral("下一步：试按确认 →"));
+        }
     } else {
-        detectStatusLbl_->setText(QStringLiteral("正在自动寻找你的钢琴…"));
-        detectStatusLbl_->setStyleSheet("font-size: 14px; font-weight: 700;");
-        detectDeviceLbl_->setText(QStringLiteral("插上 USB TO HOST 线并打开电源，几秒内会自动识别"));
-        detectCard_->setStyleSheet(QString());
-        step1NextBtn_->setText(QStringLiteral("跳过插线，下一步 →"));
+        setLabelText(detectStatusLbl_, QStringLiteral("正在自动寻找你的钢琴…"));
+        setLabelTone(detectStatusLbl_, "muted");
+        setLabelText(detectDeviceLbl_, QStringLiteral("插上 USB TO HOST 线并打开电源，几秒内会自动识别"));
+        if (lastConnected_) {
+            lastConnected_ = false;
+            detectCard_->setHighlighted(false);
+        }
+        if (step1NextBtn_->text() != QStringLiteral("跳过插线，下一步 →")) {
+            step1NextBtn_->setText(QStringLiteral("跳过插线，下一步 →"));
+        }
     }
 
     // Step 2: Watch live MIDI presses
@@ -431,11 +463,10 @@ void ConnectPianoWizard::pollHardware() {
                     synth_.noteOn(static_cast<uint8_t>(m), std::max<uint8_t>(84, keys[m].velocity));
                 }
                 NoteInfo ni = MusicTheory::getNoteInfo(m, false);
-                keyTestStatusLbl_->setText(
-                    QStringLiteral("✓ 连接成功！已收到琴键信号（%1 · %2）")
-                        .arg(QString::fromStdWString(ni.nameSharp), QString::fromStdWString(ni.solfege)));
-                keyTestStatusLbl_->setStyleSheet(
-                    QString("font-size: 14px; font-weight: 700; color: %1;").arg(pal.statusOnline.name()));
+                setLabelText(keyTestStatusLbl_,
+                             QStringLiteral("✓ 连接成功！已收到琴键信号（%1 · %2）")
+                                 .arg(QString::fromStdWString(ni.nameSharp), QString::fromStdWString(ni.solfege)));
+                setLabelTone(keyTestStatusLbl_, "ok");
             }
         }
         prevMidiPressed_[m] = down;
@@ -444,6 +475,26 @@ void ConnectPianoWizard::pollHardware() {
     if (auto* mk = static_cast<MiniTestKeyboard*>(miniKeysWidget_)) {
         mk->setPressedState(keys, lastTestedMidi_);
     }
+}
+
+void ConnectPianoWizard::setTheme(UiTheme theme) {
+    theme_ = theme;
+    if (guideCard_) guideCard_->setTheme(theme);
+    if (keyCard_) keyCard_->setTheme(theme);
+    if (detectCard_) detectCard_->setTheme(theme);
+    for (ChromeFrame* card : modeCards_) {
+        if (card) card->setTheme(theme);
+    }
+    if (auto* mk = static_cast<MiniTestKeyboard*>(miniKeysWidget_)) {
+        mk->setTheme(theme);
+    }
+    goToStep(currentStep_);
+    update();
+}
+
+void ConnectPianoWizard::paintEvent(QPaintEvent*) {
+    QPainter p(this);
+    chrome::paintBackdrop(p, QRectF(rect()), themeSpec(theme_));
 }
 
 } // namespace piano::qtui

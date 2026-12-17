@@ -291,7 +291,7 @@ void PianoMainWindow::keyPressEvent(QKeyEvent* event) {
         updateTopStatusButtons();
     } else if (event->modifiers() & Qt::ControlModifier) {
         if (event->key() == Qt::Key_T) {
-            applyTheme(theme_ == UiTheme::ObsidianDark ? UiTheme::ArchivalLight : UiTheme::ObsidianDark);
+            applyAppearance(toggleThemeMode(theme_), dangerAccent_, true);
         } else if (event->key() == Qt::Key_O) {
             openSoundFontDialog();
         } else if (event->key() == Qt::Key_R) {

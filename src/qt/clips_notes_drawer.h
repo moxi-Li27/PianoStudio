@@ -49,7 +49,7 @@ signals:
     void clearAccompanimentRequested();
 
 private:
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     std::string songId_;
     int totalBars_ = 1;
     int currentMeasureIdx_ = 0;

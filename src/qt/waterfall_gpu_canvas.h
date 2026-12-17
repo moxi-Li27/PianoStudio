@@ -66,6 +66,7 @@ private:
         float r0, g0, b0, a0;
         float r1, g1, b1, a1;
         float br, bg, bb, ba;
+        float pulse; // signed: >0 = fill+border pulse (hit), <0 = border-only pulse (waiting)
     };
 
     struct PendingTextLabel {
@@ -77,12 +78,12 @@ private:
     void pushQuad(float x, float y, float w, float h,
                   float radius, float borderW,
                   const QColor& col0, const QColor& col1,
-                  const QColor& borderCol);
+                  const QColor& borderCol, float pulse = 0.0f);
     void scrubAtX(double x);
 
     static constexpr int kMaxBatchQuads = 4096;
 
-    UiTheme theme_ = UiTheme::ObsidianDark;
+    UiTheme theme_ = UiTheme::ConcertDark;
     WaterfallSceneSnapshot scene_;
     bool showLabels_ = true;
     bool showSolfege_ = false;
@@ -104,6 +105,9 @@ private:
     QOpenGLBuffer ebo_{ QOpenGLBuffer::IndexBuffer };
     int uViewportLoc_ = -1;
     int uDprLoc_ = -1;
+    int uCornerScaleLoc_ = -1;
+    int uPulseColorLoc_ = -1;
+    int uPulseFgLoc_ = -1;
     int attrPos_ = -1;
     int attrLocal_ = -1;
     int attrHalfSize_ = -1;
@@ -111,6 +115,7 @@ private:
     int attrCol0_ = -1;
     int attrCol1_ = -1;
     int attrBorderCol_ = -1;
+    int attrPulse_ = -1;
 
     // Pre-reserved per-frame scratch buffers (zero steady-state heap allocations)
     std::vector<GpuQuadVert> verts_;

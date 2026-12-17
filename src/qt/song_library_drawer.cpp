@@ -155,7 +155,8 @@ void SongLibraryDrawer::rebuildTabs() {
             rightCol->setAlignment(Qt::AlignCenter);
             rightCol->setSpacing(4);
             auto* starLbl = new QLabel(waterfallStarsText(prog.stars), card);
-            starLbl->setStyleSheet("font-size: 14px; color: #C9A45C;");
+            starLbl->setProperty("stars", true);
+            starLbl->setStyleSheet("font-size: 14px;");
             starLbl->setAlignment(Qt::AlignCenter);
             auto* pickBtn = new QPushButton(isCur ? QStringLiteral("练习中") : QStringLiteral("选择"), card);
             pickBtn->setProperty("accent", isCur);

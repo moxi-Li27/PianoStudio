@@ -28,6 +28,7 @@ public:
                         QWidget* parent = nullptr);
 
     void refreshDevices();
+    void setTheme(UiTheme theme);
 
 signals:
     void soundFontRequested();
