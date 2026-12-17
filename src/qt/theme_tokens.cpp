@@ -527,7 +527,8 @@ QToolTip {
 
 const ThemeSpec& themeSpec(UiTheme id) {
     const auto& specs = runtimeSpecs();
-    const std::size_t idx = static_cast<std::size_t>(id) +
+    const std::size_t base = static_cast<std::size_t>(id);
+    const std::size_t idx = (base < kThemeCount ? base : 0) +
                             (gDangerAccentEnabled.load(std::memory_order_relaxed) ? 0 : kThemeCount);
     return specs[idx];
 }

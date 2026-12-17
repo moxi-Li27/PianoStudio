@@ -224,7 +224,8 @@ inline constexpr std::array<ThemeSpecData, kThemeCount> kThemeSpecs = {{
 }};
 
 constexpr const ThemeSpecData& themeSpecData(UiTheme id) {
-    return kThemeSpecs[static_cast<std::size_t>(id)];
+    const std::size_t idx = static_cast<std::size_t>(id);
+    return kThemeSpecs[idx < kThemeCount ? idx : 0];
 }
 
 constexpr ThemeStyle themeStyleOf(UiTheme id) {

@@ -91,6 +91,7 @@ if(TARGET Qt6::Gui)
         GTest::gtest_main
         Qt6::Gui
     )
+    target_compile_definitions(piano_theme_qt_tests PRIVATE NOMINMAX)
     if(MSVC)
         target_compile_options(piano_theme_qt_tests PRIVATE /utf-8 /W3 /permissive-)
     else()

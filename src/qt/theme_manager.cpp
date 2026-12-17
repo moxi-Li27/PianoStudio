@@ -1,7 +1,9 @@
 #include "theme_manager.h"
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QEvent>
+#include <QPointer>
 #include <QTimer>
 #include <QWidget>
 
@@ -12,8 +14,31 @@
 
 namespace piano::qtui {
 
+namespace {
+
+bool isChromeEligible(const QWidget* widget) {
+    if (!widget || !widget->isWindow()) return false;
+    const Qt::WindowType type = widget->windowType();
+    if (type == Qt::Popup || type == Qt::ToolTip) return false;
+    if (widget->windowFlags() & Qt::FramelessWindowHint) return false;
+    return true;
+}
+
+struct ScopedBoolFlag {
+    bool& flag;
+    explicit ScopedBoolFlag(bool& f) : flag(f) { flag = true; }
+    ~ScopedBoolFlag() { flag = false; }
+};
+
+} // namespace
+
 ThemeManager::ThemeManager() {
-    if (qApp) qApp->installEventFilter(this);
+    if (qApp) {
+        qApp->installEventFilter(this);
+        connect(qApp, &QCoreApplication::aboutToQuit, this, [this]() {
+            if (qApp) qApp->removeEventFilter(this);
+        });
+    }
 }
 
 ThemeManager& ThemeManager::instance() {
@@ -23,7 +48,7 @@ ThemeManager& ThemeManager::instance() {
 
 void ThemeManager::apply(UiTheme theme, bool dangerAccent) {
     if (applying_) return;
-    applying_ = true;
+    ScopedBoolFlag guard(applying_);
 
     theme_ = theme;
     dangerAccent_ = dangerAccent;
@@ -32,20 +57,17 @@ void ThemeManager::apply(UiTheme theme, bool dangerAccent) {
     if (qApp) {
         qApp->setPalette(buildApplicationPalette(theme_));
         qApp->setStyleSheet(buildGlobalStyleSheet(theme_));
-    }
-    if (qApp) {
         for (QWidget* widget : QApplication::topLevelWidgets()) {
             applyWindowChrome(widget);
         }
     }
 
     emit themeChanged(theme_, dangerAccent_);
-    applying_ = false;
 }
 
 void ThemeManager::applyWindowChrome(QWidget* widget) const {
-    if (!widget || !widget->isWindow()) return;
-    if (widget->windowType() == Qt::Popup || widget->windowType() == Qt::ToolTip) return;
+    if (!isChromeEligible(widget)) return;
+    if (!widget->testAttribute(Qt::WA_WState_Created) && !widget->isVisible()) return;
 #ifdef _WIN32
     HWND hwnd = reinterpret_cast<HWND>(widget->winId());
     if (!hwnd) return;
@@ -71,16 +93,14 @@ bool ThemeManager::eventFilter(QObject* watched, QEvent* event) {
     if ((event->type() == QEvent::Show || event->type() == QEvent::WindowActivate) &&
         watched && watched->isWidgetType()) {
         auto* widget = static_cast<QWidget*>(watched);
-        if (widget->isWindow()) {
+        if (isChromeEligible(widget)) {
             applyWindowChrome(widget);
             // Windows may reset the caption attributes while the native window
             // is first being shown/activated; re-apply once the event loop has
             // settled so light themes never keep a stale dark title bar.
-            QTimer::singleShot(0, this, [this]() {
-                if (!qApp) return;
-                for (QWidget* top : QApplication::topLevelWidgets()) {
-                    applyWindowChrome(top);
-                }
+            QPointer<QWidget> target(widget);
+            QTimer::singleShot(0, this, [this, target]() {
+                if (target) applyWindowChrome(target);
             });
         }
     }
